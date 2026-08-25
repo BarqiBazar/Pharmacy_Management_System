@@ -1,0 +1,30 @@
+import { apiClient } from '../../../utils/api/apiClient';
+
+/**
+ * Patient API service
+ */
+export const patientApi = {
+    create: async (formData) => {
+        const { patientName, patientPhone } = formData;
+        const response = await apiClient.post('patients', { patientName, patientPhone });
+        return response.data;
+    },
+
+    update: async (id, formData) => {
+        const { patientName, patientPhone } = formData;
+        const response = await apiClient.put('patients', { id: id, patientName, patientPhone });
+        return response.data;
+    },
+
+    getAll: async (page = 0, rows = 10, sortField, sortOrder, filter) => {
+        const response = await apiClient.get(
+            `patients?page=${page}&rows=${rows}&sortField=${sortField}&sortOrder=${sortOrder}&filter=${filter}`
+        );
+        return response.data;
+    },
+
+    delete: async (patientId) => {
+        const response = await apiClient.delete(`patient/${patientId}`);
+        return response.data;
+    }
+};

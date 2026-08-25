@@ -1,0 +1,192 @@
+import { useState, useContext } from "react";
+import { InputText } from "primereact/inputtext";
+import { Button } from "primereact/button";
+import { useNavigate } from "react-router-dom";
+import { Password } from "primereact/password";
+import axios from "axios";
+
+import { useStaff } from "@/features/staff/hooks/useStaff.js";
+import { GlobalToastContext } from "@/providers/GlobalToastProvider";
+import { routePermissions } from "@/conf/routePermissions";
+
+function StaffLogin() {
+  const { showGlobalToast } = useContext(GlobalToastContext);
+
+  const [credentials, setCredentials] = useState({
+    server: "http://192.168.x.x:8200",
+    username: "",
+    password: "",
+  });
+  const navigate = useNavigate();
+
+  const [buttonLoading, setButtonLoading] = useState(false);
+  const { login } = useStaff();
+
+  const normalizeServer = (raw) => {
+    let s = (raw || "").trim();
+    if (!/^https?:\/\//i.test(s)) s = "http://" + s;
+    // remove trailing slashes
+    s = s.replace(/\/+$/g, "");
+    return s;
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const responseData = { id: "", token: "", permissions: {} };
+
+    try {
+      // 1) Normalize + persist server URL
+      const server = normalizeServer(credentials.server);
+      await window.electronAPI.saveServerUrl(server);
+      // Optional read-back; if it fails, we still use `server` for the login call
+      try { await window.electronAPI.getServerUrl(); } catch { }
+
+
+      // 2) Direct login against the chosen server (no dependency on store timing)
+      const url = `${server}/staff/login`;
+      const response = await axios.post(url, {
+        username: credentials.username,
+        password: credentials.password,
+      });
+
+      // 3) Fill response data consistently with your controller shape
+      responseData.id = response?.data?.id || response?.data?._id || "";
+      responseData.token = response?.data?.token || "";
+      responseData.permissions = response?.data?.permissions || {};
+
+      showGlobalToast({
+        severity: "success",
+        summary: "Success",
+        detail: response?.data?.message || "Login Successful",
+      });
+
+      window.electronAPI.saveUserData(responseData);
+
+      // Determine redirection based on permissions
+      const permissions = responseData.permissions;
+      const defaultRoute = getDefaultRoute(permissions);
+
+      if (defaultRoute) {
+        navigate(defaultRoute);
+      } else {
+        throw new Error("No accessible routes for the current user.");
+      }
+    } catch (error) {
+      console.error(error);
+      console.error("Staff login error:", error);
+      const detail =
+        error?.response?.data?.message ||
+        (error?.code === "ERR_NETWORK"
+          ? "Could not reach the server. Check the address and network."
+          : "Invalid credentials or access denied.");
+      showGlobalToast({
+        severity: "error",
+        summary: "Login Failed",
+        detail,
+      });
+    } finally {
+      setButtonLoading(false);
+    }
+  };
+
+  const getDefaultRoute = (permissions) => {
+    for (const [path, permissionKey] of Object.entries(routePermissions)) {
+      if (!permissionKey) continue; // skip login routes
+      const [module, action] = permissionKey.split(".");
+      if (permissions[module]?.[action]) {
+        return path;
+      }
+    }
+    return null;
+  };
+
+  return (
+    <div className="flex items-center justify-center h-full w-full">
+      <div className="card p-4 shadow-2 border-round w-[30rem]">
+        <div className="text-center mb-5">
+          <div className="text-900 text-3xl font-bold mb-3">Staff Login</div>
+        </div>
+        <hr />
+
+        <form onSubmit={handleSubmit}>
+          {/* Server Address */}
+          <div className="mb-3">
+            <label htmlFor="server" className="block text-900 font-medium mb-2">
+              Server Address
+            </label>
+            <InputText
+              id="server"
+              type="text"
+              placeholder="Enter server address (e.g. http://localhost:8200)"
+              className="w-full mb-3 p-inputtext-sm"
+              value={credentials.server}
+              onChange={(e) =>
+                setCredentials({ ...credentials, server: e.target.value })
+              }
+              required
+            />
+          </div>
+
+          {/* Username */}
+          <div className="mb-3">
+            <label htmlFor="username" className="block text-900 font-medium mb-2">
+              User Name
+            </label>
+            <InputText
+              id="username"
+              type="text"
+              placeholder="Enter username"
+              className="w-full mb-3 p-inputtext-sm"
+              value={credentials.username}
+              onChange={(e) =>
+                setCredentials({ ...credentials, username: e.target.value })
+              }
+              required
+            />
+          </div>
+
+          {/* Password */}
+          <div className="mb-3">
+            <label htmlFor="password" className="block text-900 font-medium mb-2">
+              Password
+            </label>
+            <div className="p-fluid">
+              <Password
+                id="password"
+                feedback={false}
+                tabIndex={1}
+                className="p-inputtext-sm"
+                value={credentials.password}
+                onChange={(e) =>
+                  setCredentials({ ...credentials, password: e.target.value })
+                }
+                placeholder="Enter Password"
+                toggleMask
+                required
+              />
+            </div>
+          </div>
+
+          <div>
+            <Button
+              type="submit"
+              label="Sign In"
+              className="w-full mb-4"
+              size="small"
+              disabled={buttonLoading}
+              loading={buttonLoading}
+            />
+            <Button
+              size="small"
+              label="Login as Admin"
+              className="p-button-outlined w-full"
+              onClick={() => navigate("/admin/login")}
+            />
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+export default StaffLogin;
