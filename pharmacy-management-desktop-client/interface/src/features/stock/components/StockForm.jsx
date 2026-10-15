@@ -11,7 +11,16 @@ import { useProduct } from "@/features/products/hooks/useProduct";
 import { GlobalToastContext } from "@/providers/GlobalToastProvider";
 
 /**
- * StockForm component that handles both creation and editing
+ * StockForm component that handles both creation and editing.
+ *
+ * Pricing fields are fully editable and linked:
+ *   - purchasePrice (net cost) is suggested from retailPrice reduced by the sale-decrease %,
+ *     diluted across bonus packs, then increased by the withholding tax (empty tax = 0)
+ *   - editing retail / decrease % / tax / bonus re-suggests purchasePrice
+ *   - typing purchasePrice directly back-computes the effective decrease % off retail
+ *
+ * Stock is entered as Quantity (full packs) + Sub Quantity (loose pieces). Loose pieces are
+ * folded into a fractional pack on the server so the POS pack/loose math stays consistent.
  */
 export const StockForm = ({
   initialData,
@@ -24,8 +33,8 @@ export const StockForm = ({
     distributor_id: initialData?.distributor_id || null,
     retailPrice: initialData?.retailPrice || null,
     decreaseSalePercent: initialData?.decreaseSalePercent || null,
-    tradePrice: initialData?.tradePrice || null,
     stock: initialData?.regularStock || null,
+    subQuantity: initialData?.subQuantity || null,
     bonusStock: initialData?.bonusStock || null,
     totalStock: initialData?.totalStock || null,
     stockWarning: initialData?.stockWarning || null,
@@ -154,92 +163,125 @@ export const StockForm = ({
   };
 
   /**
-   * Calculate Trade price
+   * Pricing helpers — all fields are editable and kept in sync.
+   * An empty value (null / "") is always treated as 0.
    */
-  const calculateTradePrice = () => {
-    const {
-      retailPrice,
-      decreaseSalePercent = 0,
-      withHoldingTax = 0,
-    } = formData;
-
-    if (retailPrice != null && decreaseSalePercent != null) {
-      // Calculate the decrease in price
-      const decreasedAmount = (retailPrice * decreaseSalePercent) / 100;
-      const newPriceAfterDecrease = retailPrice - decreasedAmount;
-
-      // Apply withholding tax to the decreased price
-      const taxAmount = (newPriceAfterDecrease * withHoldingTax) / 100;
-      const tradePriceWithTax = newPriceAfterDecrease + taxAmount;
-
-      // Update formData with the calculated trade price
-      setFormData((prev) => ({
-        ...prev,
-        tradePrice: newPriceAfterDecrease.toFixed(2),
-      }));
-    } else {
-      // Set trade price to 0 if values are missing
-      setFormData((prev) => ({
-        ...prev,
-        tradePrice: retailPrice,
-      }));
-    }
-  };
-
-  useEffect(() => {
-    calculateTradePrice();
-  }, [formData.retailPrice, formData.decreaseSalePercent]);
+  const num = (v) => (v === null || v === undefined || v === "" ? 0 : Number(v) || 0);
+  const round2 = (v) => Number(num(v).toFixed(2));
 
   /**
-   * Calculate Purchase price
+   * Suggested purchase price (net cost) per pack: retail reduced by the sale-decrease
+   * %, diluted across bonus packs, then increased by the withholding tax.
    */
-  const calculatePurchasePrice = () => {
-    const {
-      retailPrice,
-      decreaseSalePercent = 0,
-      stock = 0,
-      bonusStock = 0,
-      withHoldingTax = 0,
-    } = formData;
-
-    if (retailPrice != null && decreaseSalePercent != null && stock > 0) {
-      // Trade price (after discount)
-      const tradePrice = retailPrice * (1 - decreaseSalePercent / 100);
-
-      // Total amount paid for stock
-      const totalPaid = tradePrice * stock;
-
-      // Total quantity (accounting for bonus stock)
-      const totalQuantity = stock + bonusStock;
-
-      // Calculate purchase price differently based on whether there's bonus stock
-      let purchasePrice = totalPaid / totalQuantity;
-
-      // Apply withholding tax to the decreased price
-      const taxAmount = (purchasePrice * withHoldingTax) / 100;
-      const purchasePriceWithTax = purchasePrice + taxAmount;
-
-      setFormData((prev) => ({
-        ...prev,
-        purchasePrice: purchasePriceWithTax.toFixed(2),
-      }));
-    } else {
-      setFormData((prev) => ({
-        ...prev,
-        purchasePrice: 0,
-      }));
-    }
+  const suggestPurchase = (retail, decrease, qty, bonus, tax) => {
+    const base = num(retail) * (1 - num(decrease) / 100);
+    if (base <= 0) return 0;
+    const q = num(qty);
+    const b = num(bonus);
+    const totalPacks = q + b;
+    const perPack = totalPacks > 0 && q > 0 ? (base * q) / totalPacks : base;
+    return round2(perPack * (1 + num(tax) / 100));
   };
 
-  useEffect(() => {
-    calculatePurchasePrice();
-  }, [
-    formData.retailPrice,
-    formData.decreaseSalePercent,
-    formData.stock,
-    formData.bonusStock,
-    formData.withHoldingTax,
-  ]);
+  const handleRetailChange = (value) => {
+    setFormData((prev) => {
+      let decreaseSalePercent = prev.decreaseSalePercent;
+      let purchasePrice = prev.purchasePrice;
+      const hasPercent =
+        decreaseSalePercent !== null &&
+        decreaseSalePercent !== undefined &&
+        decreaseSalePercent !== "";
+      if (hasPercent) {
+        // decrease % anchors the purchase price
+        purchasePrice = suggestPurchase(
+          value,
+          decreaseSalePercent,
+          prev.stock,
+          prev.bonusStock,
+          prev.withHoldingTax
+        );
+      } else if (num(purchasePrice) > 0 && num(value) > 0) {
+        // purchase is known -> derive the effective decrease %
+        decreaseSalePercent = round2((1 - num(purchasePrice) / num(value)) * 100);
+      }
+      return { ...prev, retailPrice: value, decreaseSalePercent, purchasePrice };
+    });
+  };
+
+  const handleDecreaseChange = (value) => {
+    setFormData((prev) => ({
+      ...prev,
+      decreaseSalePercent: value,
+      purchasePrice: suggestPurchase(
+        prev.retailPrice,
+        value,
+        prev.stock,
+        prev.bonusStock,
+        prev.withHoldingTax
+      ),
+    }));
+  };
+
+  const handleTaxChange = (value) => {
+    setFormData((prev) => ({
+      ...prev,
+      withHoldingTax: value,
+      purchasePrice: suggestPurchase(
+        prev.retailPrice,
+        prev.decreaseSalePercent,
+        prev.stock,
+        prev.bonusStock,
+        value
+      ),
+    }));
+  };
+
+  const handleQuantityChange = (value) => {
+    setFormData((prev) => ({
+      ...prev,
+      stock: value,
+      purchasePrice: suggestPurchase(
+        prev.retailPrice,
+        prev.decreaseSalePercent,
+        value,
+        prev.bonusStock,
+        prev.withHoldingTax
+      ),
+    }));
+  };
+
+  const handleBonusChange = (value) => {
+    setFormData((prev) => ({
+      ...prev,
+      bonusStock: value,
+      purchasePrice: suggestPurchase(
+        prev.retailPrice,
+        prev.decreaseSalePercent,
+        prev.stock,
+        value,
+        prev.withHoldingTax
+      ),
+    }));
+  };
+
+  // Purchase price can be typed directly; back-compute the effective % off retail.
+  const handlePurchaseChange = (value) => {
+    setFormData((prev) => {
+      let decreaseSalePercent = prev.decreaseSalePercent;
+      if (num(prev.retailPrice) > 0) {
+        decreaseSalePercent = round2((1 - num(value) / num(prev.retailPrice)) * 100);
+      }
+      return { ...prev, purchasePrice: value, decreaseSalePercent };
+    });
+  };
+
+  // Total loose pieces this entry represents (for an at-a-glance preview).
+  const packing = Number(formData?.product?.packing) || 0;
+  const totalPiecesPreview =
+    packing > 0
+      ? packing * (num(formData.stock) + num(formData.bonusStock)) +
+        num(formData.subQuantity)
+      : num(formData.stock) + num(formData.bonusStock);
 
   /**
    * Handle Submit
@@ -317,10 +359,10 @@ export const StockForm = ({
       product_id: null,
       distributor_id: null,
       stock: null,
+      subQuantity: null,
       bonusStock: null,
       totalStock: null,
       retailPrice: null,
-      tradePrice: null,
       stockWarning: null,
       decreaseSalePercent: null,
       withHoldingTax: null,
@@ -328,7 +370,7 @@ export const StockForm = ({
       barcode: "",
       qrCode: "",
       expiryDate: null,
-      purchasePrice: 0,
+      purchasePrice: null,
     });
   };
 
@@ -414,20 +456,20 @@ export const StockForm = ({
         </div>
 
         <div className="flex items-center justify-center mb-3 gap-4">
-          {/* Stock */}
+          {/* Quantity (full packs) */}
           <div className="w-full">
             <label
               htmlFor="quantity"
               className="block text-900 font-medium mb-2"
             >
-              Stock
+              Quantity (Packs)
             </label>
             <InputNumber
               id="quantity"
-              placeholder="Stock"
+              placeholder="No. of packs"
               className="w-full p-inputtext-sm"
               value={formData.stock}
-              onValueChange={(e) => handleNumberChange(e, "stock")}
+              onValueChange={(e) => handleQuantityChange(e.value)}
               min={0}
               minFractionDigits={0}
               maxFractionDigits={0}
@@ -435,7 +477,30 @@ export const StockForm = ({
               disabled={mode === "edit"}
             />
           </div>
-          {/* Bonus Stock */}
+
+          {/* Sub Quantity (loose pieces) — only when adding stock */}
+          {mode === "create" && (
+            <div className="w-full">
+              <label
+                htmlFor="subQuantity"
+                className="block text-900 font-medium mb-2"
+              >
+                Sub Quantity (Loose)
+              </label>
+              <InputNumber
+                id="subQuantity"
+                placeholder="Loose pieces"
+                className="w-full p-inputtext-sm"
+                value={formData.subQuantity}
+                onValueChange={(e) => handleNumberChange(e, "subQuantity")}
+                min={0}
+                minFractionDigits={0}
+                maxFractionDigits={0}
+              />
+            </div>
+          )}
+
+          {/* Bonus Stock (optional) */}
           <div className="w-full">
             <label
               htmlFor="bonusStock"
@@ -445,10 +510,10 @@ export const StockForm = ({
             </label>
             <InputNumber
               id="bonusStock"
-              placeholder="Bonus Stock"
+              placeholder="Bonus packs (optional)"
               className="w-full p-inputtext-sm"
               value={formData.bonusStock}
-              onValueChange={(e) => handleNumberChange(e, "bonusStock")}
+              onValueChange={(e) => handleBonusChange(e.value)}
               min={0}
               minFractionDigits={0}
               maxFractionDigits={0}
@@ -460,7 +525,7 @@ export const StockForm = ({
             //Total Stock for edit
             <div className="w-full">
               <label
-                htmlFor="bonusStock"
+                htmlFor="totalStock"
                 className="block text-900 font-medium mb-2"
               >
                 Total Stock
@@ -473,7 +538,7 @@ export const StockForm = ({
                 onValueChange={(e) => handleNumberChange(e, "totalStock")}
                 min={0}
                 minFractionDigits={0}
-                maxFractionDigits={0}
+                maxFractionDigits={2}
                 disabled={mode === "create"}
               />
             </div>
@@ -493,12 +558,25 @@ export const StockForm = ({
               value={formData.stockWarning}
               onValueChange={(e) => handleNumberChange(e, "stockWarning")}
               min={0}
-              required
               minFractionDigits={0}
               maxFractionDigits={0}
             />
           </div>
         </div>
+
+        {mode === "create" && packing > 0 && (
+          <p className="text-sm text-600 mb-3 -mt-1">
+            Total pieces added:{" "}
+            <span className="font-semibold text-900">{totalPiecesPreview}</span>{" "}
+            <span className="text-500">
+              ({num(formData.stock) + num(formData.bonusStock)} pack(s) × {packing}
+              {num(formData.subQuantity) > 0
+                ? ` + ${num(formData.subQuantity)} loose`
+                : ""}
+              )
+            </span>
+          </p>
+        )}
 
         <div className="flex items-center justify-center gap-4 mb-3">
           {/* Retail Price */}
@@ -514,7 +592,7 @@ export const StockForm = ({
               placeholder="Retail Price"
               className="w-full p-inputtext-sm"
               value={formData.retailPrice}
-              onValueChange={(e) => handleNumberChange(e, "retailPrice")}
+              onValueChange={(e) => handleRetailChange(e.value)}
               required
               mode="decimal"
               min={0}
@@ -523,7 +601,7 @@ export const StockForm = ({
             />
           </div>
 
-          {/* Decrease Sale Percent */}
+          {/* Decrease Sale Percent (optional) */}
           <div className="w-full">
             <label
               htmlFor="decreaseSalePercent"
@@ -533,40 +611,17 @@ export const StockForm = ({
             </label>
             <InputNumber
               id="decreaseSalePercent"
-              placeholder="i.e. 5.3%"
+              placeholder="Optional, e.g. 5.3%"
               className="w-full p-inputtext-sm"
               value={formData.decreaseSalePercent}
-              onValueChange={(e) =>
-                handleNumberChange(e, "decreaseSalePercent")
-              }
-              required
+              onValueChange={(e) => handleDecreaseChange(e.value)}
               mode="decimal"
               min={0}
               minFractionDigits={2}
               maxFractionDigits={2}
             />
           </div>
-          {/* Trade Price */}
-          <div className="w-full">
-            <label
-              htmlFor="tradePrice"
-              className="block text-900 font-medium mb-2"
-            >
-              Trade Price
-            </label>
-            <InputNumber
-              id="tradePrice"
-              name="tradePrice"
-              placeholder="Trade Price"
-              className="w-full p-inputtext-sm"
-              disabled
-              min={0}
-              value={formData.tradePrice}
-              onValueChange={(e) => handleNumberChange(e, "tradePrice")}
-              mode="decimal"
-            />
-          </div>
-          {/* With Holding Tax */}
+          {/* With Holding Tax (optional) */}
           <div className="w-full">
             <label
               htmlFor="withHoldingTax"
@@ -576,11 +631,10 @@ export const StockForm = ({
             </label>
             <InputNumber
               id="withHoldingTax"
-              placeholder="With holding tax"
+              placeholder="Optional, empty = 0%"
               className="w-full p-inputtext-sm"
               value={formData.withHoldingTax}
-              onValueChange={(e) => handleNumberChange(e, "withHoldingTax")}
-              required
+              onValueChange={(e) => handleTaxChange(e.value)}
               mode="decimal"
               min={0}
               max={100}
@@ -645,7 +699,7 @@ export const StockForm = ({
               onKeyDown={(e) => handleInputChange(e, "qrCode")}
             />
           </div>
-          {/* Purchase Price */}
+          {/* Purchase Price (editable + suggested) */}
           <div className="w-full">
             <label
               htmlFor="purchasePrice"
@@ -656,13 +710,13 @@ export const StockForm = ({
             <InputNumber
               id="purchasePrice"
               name="purchasePrice"
-              placeholder="Calculated Purchase Price"
+              placeholder="Purchase Price"
               className="w-full p-inputtext-sm"
               value={formData.purchasePrice}
+              onValueChange={(e) => handlePurchaseChange(e.value)}
               mode="decimal"
               minFractionDigits={2}
               maxFractionDigits={2}
-              disabled
               min={0}
             />
           </div>

@@ -3,7 +3,6 @@ import { InputText } from "primereact/inputtext";
 import { Button } from "primereact/button";
 import { useNavigate } from "react-router-dom";
 import { Password } from "primereact/password";
-import axios from "axios";
 
 import { useStaff } from "@/features/staff/hooks/useStaff.js";
 import { GlobalToastContext } from "@/providers/GlobalToastProvider";
@@ -13,7 +12,6 @@ function StaffLogin() {
   const { showGlobalToast } = useContext(GlobalToastContext);
 
   const [credentials, setCredentials] = useState({
-    server: "http://192.168.x.x:8200",
     username: "",
     password: "",
   });
@@ -22,49 +20,34 @@ function StaffLogin() {
   const [buttonLoading, setButtonLoading] = useState(false);
   const { login } = useStaff();
 
-  const normalizeServer = (raw) => {
-    let s = (raw || "").trim();
-    if (!/^https?:\/\//i.test(s)) s = "http://" + s;
-    // remove trailing slashes
-    s = s.replace(/\/+$/g, "");
-    return s;
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const responseData = { id: "", token: "", permissions: {} };
+    setButtonLoading(true);
 
     try {
-      // 1) Normalize + persist server URL
-      const server = normalizeServer(credentials.server);
-      await window.electronAPI.saveServerUrl(server);
-      // Optional read-back; if it fails, we still use `server` for the login call
-      try { await window.electronAPI.getServerUrl(); } catch { }
-
-
-      // 2) Direct login against the chosen server (no dependency on store timing)
-      const url = `${server}/staff/login`;
-      const response = await axios.post(url, {
+      // The server always runs locally on this machine (localhost:8200) and is
+      // resolved centrally by apiClient — staff never need to type a server URL.
+      const data = await login({
         username: credentials.username,
         password: credentials.password,
       });
 
-      // 3) Fill response data consistently with your controller shape
-      responseData.id = response?.data?.id || response?.data?._id || "";
-      responseData.token = response?.data?.token || "";
-      responseData.permissions = response?.data?.permissions || {};
+      const responseData = {
+        id: data?.id || data?._id || "",
+        token: data?.token || "",
+        permissions: data?.permissions || {},
+      };
 
       showGlobalToast({
         severity: "success",
         summary: "Success",
-        detail: response?.data?.message || "Login Successful",
+        detail: data?.message || "Login Successful",
       });
 
-      window.electronAPI.saveUserData(responseData);
+      await window.electronAPI.saveUserData(responseData);
 
       // Determine redirection based on permissions
-      const permissions = responseData.permissions;
-      const defaultRoute = getDefaultRoute(permissions);
+      const defaultRoute = getDefaultRoute(responseData.permissions);
 
       if (defaultRoute) {
         navigate(defaultRoute);
@@ -72,13 +55,12 @@ function StaffLogin() {
         throw new Error("No accessible routes for the current user.");
       }
     } catch (error) {
-      console.error(error);
       console.error("Staff login error:", error);
       const detail =
         error?.response?.data?.message ||
         (error?.code === "ERR_NETWORK"
-          ? "Could not reach the server. Check the address and network."
-          : "Invalid credentials or access denied.");
+          ? "Could not reach the server. Make sure the Pharmacy POS app is running."
+          : error?.message || "Invalid credentials or access denied.");
       showGlobalToast({
         severity: "error",
         summary: "Login Failed",
@@ -109,24 +91,6 @@ function StaffLogin() {
         <hr />
 
         <form onSubmit={handleSubmit}>
-          {/* Server Address */}
-          <div className="mb-3">
-            <label htmlFor="server" className="block text-900 font-medium mb-2">
-              Server Address
-            </label>
-            <InputText
-              id="server"
-              type="text"
-              placeholder="Enter server address (e.g. http://localhost:8200)"
-              className="w-full mb-3 p-inputtext-sm"
-              value={credentials.server}
-              onChange={(e) =>
-                setCredentials({ ...credentials, server: e.target.value })
-              }
-              required
-            />
-          </div>
-
           {/* Username */}
           <div className="mb-3">
             <label htmlFor="username" className="block text-900 font-medium mb-2">
@@ -177,6 +141,7 @@ function StaffLogin() {
               loading={buttonLoading}
             />
             <Button
+              type="button"
               size="small"
               label="Login as Admin"
               className="p-button-outlined w-full"

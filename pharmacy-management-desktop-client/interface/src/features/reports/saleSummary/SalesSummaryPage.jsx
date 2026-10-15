@@ -2,6 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "primereact/button";
 import { useReports } from "../../reports/hooks/useReports";
 import { useStaff } from "../../staff/hooks/useStaff";
+import { useSettings } from "@/hooks/useSettings";
+import {
+    exportReportToPdf,
+    printReport,
+    storeFromSettings,
+    pkr,
+    num,
+} from "@/utils/reportExport";
 
 import { SalesByCategory, SalesByCustomer, SalesByProduct, SalesByStaff } from "./components/Breakdowns";
 import { KpiStrip } from "./components/KpiStrip";
@@ -59,6 +67,7 @@ const DeltaChip = ({ label, current, prev, isCurrency = true }) => {
 export function SalesSummaryPage() {
     const { isLoading, getSalesSummary } = useReports();
     const { getAllRegisteredUsers } = useStaff();
+    const { settings } = useSettings();
 
     const [staffMembers, setStaffMembers] = useState([]);
     const [params, setParams] = useState(null);
@@ -92,6 +101,105 @@ export function SalesSummaryPage() {
 
     const clear = () => { setParams(null); setReport(null); };
 
+    const buildReportModel = () => {
+        const m = report?.keyMetrics || {};
+        const bd = report?.breakdowns || {};
+        const byProduct = bd.byProduct || [];
+        const byCategory = bd.byCategory || [];
+        const byCustomer = bd.byCustomer || [];
+        const byStaff = bd.byStaff || [];
+
+        return {
+            store: storeFromSettings(settings),
+            title: "Sales Summary Report",
+            meta: [
+                params?.startDate ? `Date range: ${fmtPKT(params.startDate)} → ${fmtPKT(params.endDate)}` : "",
+                params?.createdBy ? "Staff filtered" : "",
+                `Generated: ${new Date().toLocaleString()}`,
+            ],
+            kpis: [
+                { label: "Gross Sales", value: pkr(m.totalSalesRevenue) },
+                { label: "Discounts", value: pkr(m.totalDiscount) },
+                { label: "Returns", value: pkr(m.refundRevenue) },
+                { label: "COGS", value: pkr(m.cogs) },
+                { label: "Net Sales", value: pkr(m.netSales) },
+                { label: "Gross Profit", value: pkr(m.grossProfit) },
+                { label: "Margin %", value: `${m.marginPct ?? 0}%` },
+                { label: "Transactions", value: num(m.numberOfTransactions) },
+                { label: "Avg. Ticket", value: pkr(m.averageTransactionValue) },
+                { label: "Items Sold", value: num(m.totalItemsSold) },
+            ],
+            tables: [
+                {
+                    title: "Top Products",
+                    columns: [
+                        { header: "Product", align: "left" },
+                        { header: "Batch", align: "left" },
+                        { header: "Qty", align: "right" },
+                        { header: "Revenue", align: "right" },
+                        { header: "Gross Profit", align: "right" },
+                    ],
+                    rows: byProduct.map((r) => [
+                        r.product_name ?? "—",
+                        r.batchNumber ?? "",
+                        num(r.quantity),
+                        pkr(r.revenue),
+                        pkr(r.profit ?? (r.revenue || 0) - (r.cost || 0)),
+                    ]),
+                },
+                {
+                    title: "By Category",
+                    columns: [
+                        { header: "Category", align: "left" },
+                        { header: "Revenue", align: "right" },
+                    ],
+                    rows: byCategory.map((r) => [r.category ?? "Uncategorized", pkr(r.revenue)]),
+                },
+                {
+                    title: "Top Customers",
+                    columns: [
+                        { header: "Customer", align: "left" },
+                        { header: "Phone", align: "left" },
+                        { header: "Tx", align: "right" },
+                        { header: "Total Spent", align: "right" },
+                    ],
+                    rows: byCustomer.map((r) => [
+                        r.name ?? "Walk-in",
+                        r.phone ?? "",
+                        num(r.transactions),
+                        pkr(r.totalSpent),
+                    ]),
+                },
+                {
+                    title: "Sales by Staff",
+                    columns: [
+                        { header: "Staff", align: "left" },
+                        { header: "Tx", align: "right" },
+                        { header: "Items", align: "right" },
+                        { header: "Net Sales", align: "right" },
+                    ],
+                    rows: byStaff.map((r) => [
+                        r.name ?? "Unknown",
+                        num(r.transactions),
+                        num(r.items),
+                        pkr(r.netSales),
+                    ]),
+                },
+            ],
+        };
+    };
+
+    const handlePdfExport = () => {
+        if (!report) return;
+        const ts = new Date().toISOString().split("T")[0];
+        exportReportToPdf(buildReportModel(), `sales-summary-${ts}.pdf`);
+    };
+
+    const handlePrint = () => {
+        if (!report) return;
+        printReport(buildReportModel());
+    };
+
     const kpis = report?.keyMetrics;
     const breakdowns = report?.breakdowns || {};
     const perf = report?.performanceIndicators || {};
@@ -115,13 +223,21 @@ export function SalesSummaryPage() {
                 <div className="flex gap-2 items-center">
                     {isLoading && <i className="pi pi-spin pi-spinner text-blue-400 text-lg" />}
                     <Button
+                        label="Print"
+                        icon="pi pi-print"
+                        size="small"
+                        outlined
+                        disabled={!report}
+                        onClick={handlePrint}
+                    />
+                    <Button
                         label="Export PDF"
                         icon="pi pi-file-pdf"
                         size="small"
                         severity="danger"
                         outlined
                         disabled={!report}
-                        onClick={() => alert("PDF export coming soon.")}
+                        onClick={handlePdfExport}
                     />
                 </div>
             </div>

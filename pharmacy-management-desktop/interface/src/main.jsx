@@ -12,6 +12,7 @@ import ErrorBoundary from "./providers/ErrorBoundary.jsx";
 import ErrorPage from "./pages/Error/ErrorPage.jsx";
 import { createHashRouter, RouterProvider } from "react-router-dom";
 import SettingsProvider from "./providers/SettingsProvider.jsx";
+import ThemeProvider from "./providers/ThemeProvider.jsx";
 import { AuthLayout } from "./components/index.js";
 
 import {
@@ -377,13 +378,15 @@ const router = createHashRouter([
 createRoot(document.getElementById("root")).render(
   <ErrorBoundary>
     <PrimeReactProvider>
-      <StrictMode>
-        <SettingsProvider>
-          <GlobalToastProvider>
-            <RouterProvider router={router} />
-          </GlobalToastProvider>
-        </SettingsProvider>
-      </StrictMode>
+      <ThemeProvider>
+        <StrictMode>
+          <SettingsProvider>
+            <GlobalToastProvider>
+              <RouterProvider router={router} />
+            </GlobalToastProvider>
+          </SettingsProvider>
+        </StrictMode>
+      </ThemeProvider>
     </PrimeReactProvider>
   </ErrorBoundary>
 );

@@ -110,6 +110,31 @@ syncDatabase(dbRefundRef, "refundRef");
 syncDatabase(dbDoctors, "doctor")
 
 
+// Name -> PouchDB instance map. Used by the local backup utility so it can
+// iterate every database without re-declaring the list.
+const allDatabases = {
+  admin: dbAdmin,
+  staff: dbStaff,
+  appointments: dbAppointments,
+  categories: dbCategories,
+  products: dbProducts,
+  patients: dbPatients,
+  patients_id: dbPatientsId,
+  settings: dbSettings,
+  distributors: dbDistributors,
+  transactions: dbTransactions,
+  transactions_ref: dbTransactionsRef,
+  expenses: dbExpenses,
+  expensecategories: dbExpenseCategories,
+  stock: dbStock,
+  stockHistory: dbStockHistory,
+  procedures: dbProcedures,
+  disease: dbDisease,
+  refund: dbRefund,
+  refundRef: dbRefundRef,
+  doctor: dbDoctors,
+};
+
 module.exports = {
   dbAdmin,
   dbStaff,
@@ -131,4 +156,6 @@ module.exports = {
   dbRefund,
   dbRefundRef,
   dbDoctors,
+  appDataPath,
+  allDatabases,
 }

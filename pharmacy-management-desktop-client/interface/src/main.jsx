@@ -53,6 +53,7 @@ import CreateCategory from "./pages/categories/create.jsx";
 import CategoriesIndex from "./pages/categories/index.jsx";
 import GlobalToastProvider from "./providers/GlobalToastProvider.jsx";
 import AuthProvider from "./providers/AuthProvider.jsx";
+import ThemeProvider from "./providers/ThemeProvider.jsx";
 import CreatePatientPage from "./pages/patients/create.jsx";
 
 const router = createHashRouter([
@@ -360,15 +361,17 @@ const router = createHashRouter([
 createRoot(document.getElementById("root")).render(
   <ErrorBoundary>
     <PrimeReactProvider>
-      <StrictMode>
-        <AuthProvider>
-          <SettingsProvider>
-            <GlobalToastProvider>
-              <RouterProvider router={router} />
-            </GlobalToastProvider>
-          </SettingsProvider>
-        </AuthProvider>
-      </StrictMode>
+      <ThemeProvider>
+        <StrictMode>
+          <AuthProvider>
+            <SettingsProvider>
+              <GlobalToastProvider>
+                <RouterProvider router={router} />
+              </GlobalToastProvider>
+            </SettingsProvider>
+          </AuthProvider>
+        </StrictMode>
+      </ThemeProvider>
     </PrimeReactProvider>
   </ErrorBoundary>
 );

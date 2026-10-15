@@ -11,6 +11,14 @@ import { useStaff } from "../../staff/hooks/useStaff";
 import { useProduct } from "../../products/hooks/useProduct";
 import LedgerFilters from "./components/LedgerFilters";
 import LedgerTable from "./components/LedgerTable";
+import { useSettings } from "@/hooks/useSettings";
+import {
+    exportReportToPdf,
+    printReport,
+    storeFromSettings,
+    pkr,
+    num,
+} from "@/utils/reportExport";
 
 const toISO = (d) => {
     if (!d) return "";
@@ -42,6 +50,8 @@ export function InventoryLedgerReport() {
     const { getAllCategories } = useCategory();
     const { getAllRegisteredUsers } = useStaff();
     const { getAllProducts } = useProduct();
+    const { settings } = useSettings();
+    const [exporting, setExporting] = useState(false);
 
     const [dateRange, setDateRange] = useState({
         startDate: new Date(new Date().setDate(new Date().getDate() - 29)),
@@ -167,6 +177,125 @@ export function InventoryLedgerReport() {
         loadData({ startDate: newStart, endDate: new Date(), search: "", staff: "", distributor: null, category: "", company: "", product: "", page: 0, rows });
     };
 
+    // Fetch every matching row (not just the current page) for export/print.
+    const fetchAllRows = async () => {
+        const params = {
+            startDate: toISO(dateRange.startDate),
+            endDate: toISO(dateRange.endDate),
+            search,
+            staff,
+            distributor: distributor?._id || "",
+            category,
+            company,
+            product,
+            showAll: String(showAll),
+            page: 0,
+            rows: 100000,
+        };
+        return await getDailyInventoryLedger(params);
+    };
+
+    const buildReportModel = (data) => {
+        const list = data?.rows || [];
+        const g = data?.grandTotals || {};
+        return {
+            store: storeFromSettings(settings),
+            title: "Daily Inventory Ledger",
+            meta: [
+                `Date range: ${data?.header?.dateRange || ""}`,
+                `Generated: ${data?.header?.generatedAt || new Date().toLocaleString()}`,
+            ],
+            kpis: [
+                { label: "Gross Sales", value: pkr(g.grossSales) },
+                { label: "COGS", value: pkr(g.cogs) },
+                { label: "Gross Profit", value: pkr(g.grossProfit) },
+                { label: "Sales Qty", value: num(g.salesQty) },
+                { label: "Returns Qty", value: num(g.returnsQty) },
+                { label: "Opening → Closing", value: `${num(g.opening)} → ${num(g.closing)}` },
+            ],
+            orientation: "landscape",
+            tables: [
+                {
+                    title: `Products with activity (${list.length})`,
+                    columns: [
+                        { header: "#", align: "right" },
+                        { header: "Product", align: "left" },
+                        { header: "Batch", align: "left" },
+                        { header: "Opening", align: "right" },
+                        { header: "Sold", align: "right" },
+                        { header: "Returns", align: "right" },
+                        { header: "Purchased", align: "right" },
+                        { header: "Closing", align: "right" },
+                        { header: "Gross Sales", align: "right" },
+                        { header: "Gross Profit", align: "right" },
+                    ],
+                    rows: list.map((r, i) => {
+                        const t = r.totals || {};
+                        const name = [
+                            r.product?.name,
+                            r.product?.formula ? `(${r.product.formula})` : "",
+                        ]
+                            .filter(Boolean)
+                            .join(" ");
+                        return [
+                            i + 1,
+                            name || "Unknown",
+                            r.batchNumber || "N/A",
+                            num(t.opening),
+                            num(t.sold),
+                            num(t.returned),
+                            num(t.purchased),
+                            num(t.closing),
+                            pkr(t.grossSales),
+                            pkr(t.grossProfit),
+                        ];
+                    }),
+                    foot: [
+                        "",
+                        "Grand Total",
+                        "",
+                        num(g.opening),
+                        num(g.salesQty),
+                        num(g.returnsQty),
+                        num(g.purchased),
+                        num(g.closing),
+                        pkr(g.grossSales),
+                        pkr(g.grossProfit),
+                    ],
+                },
+            ],
+        };
+    };
+
+    const onExportPdf = async () => {
+        setError("");
+        setExporting(true);
+        try {
+            const data = await fetchAllRows();
+            exportReportToPdf(
+                buildReportModel(data),
+                `daily-inventory-ledger-${toISO(dateRange.endDate)}.pdf`
+            );
+        } catch (e) {
+            setError("Failed to build PDF export");
+        } finally {
+            setExporting(false);
+        }
+    };
+
+    const onPrint = async () => {
+        setError("");
+        setExporting(true);
+        try {
+            const data = await fetchAllRows();
+            printReport(buildReportModel(data));
+        } catch (e) {
+            setError("Failed to prepare print");
+        } finally {
+            setExporting(false);
+        }
+    };
+
     const grand = response?.grandTotals || {};
     const headerDateRange = response?.header?.dateRange || "";
     const generatedAt = response?.header?.generatedAt || "";
@@ -205,7 +334,8 @@ export function InventoryLedgerReport() {
                     <div className="flex gap-2 items-center">
                         {isLoading && <i className="pi pi-spin pi-spinner text-blue-400 text-lg" />}
                         <Button label="Refresh" icon="pi pi-refresh" outlined size="small" onClick={() => loadData()} />
-                        <Button label="Export PDF" icon="pi pi-file-pdf" severity="danger" outlined size="small" onClick={() => {}} />
+                        <Button label="Print" icon="pi pi-print" outlined size="small" onClick={onPrint} loading={exporting} disabled={exporting} />
+                        <Button label="Export PDF" icon="pi pi-file-pdf" severity="danger" outlined size="small" onClick={onExportPdf} loading={exporting} disabled={exporting} />
                     </div>
                 </div>
             </div>

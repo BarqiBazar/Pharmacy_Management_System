@@ -11,7 +11,7 @@ export const ReportFooter = () => {
         <hr className="m-0 p-0" />
 
         <p className="uppercase text-xs font-semibold text-center">
-          Powered By Barqi Bazar Pvt Ltd
+          Powered By DoonKhav Technologies
         </p>
         <p className="text-xs text-center font-medium">
           Software Support: 0316-9284259

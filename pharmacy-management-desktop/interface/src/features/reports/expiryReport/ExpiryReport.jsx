@@ -10,6 +10,14 @@ import { Tag } from "primereact/tag";
 import { useStock } from "@/features/stock/hooks/useStock";
 import { useDebounce } from "@/hooks/useDebounce";
 import { GlobalToastContext } from "@/providers/GlobalToastProvider";
+import { useSettings } from "@/hooks/useSettings";
+import {
+  exportReportToPdf,
+  printReport,
+  storeFromSettings,
+  pkr,
+  num,
+} from "@/utils/reportExport";
 
 /**
  * Phase 3 — Expiry dashboard.
@@ -29,6 +37,7 @@ const money = (n) =>
 export const ExpiryReport = () => {
   const { getExpiryReport, isLoading } = useStock();
   const { showGlobalToast } = useContext(GlobalToastContext);
+  const { settings } = useSettings();
 
   const [report, setReport] = useState(null);
   const [activeBucket, setActiveBucket] = useState("all");
@@ -101,6 +110,63 @@ export const ExpiryReport = () => {
     );
   };
 
+  const daysLabel = (d) =>
+    d < 0 ? `Expired ${Math.abs(d)}d ago` : `${d}d left`;
+
+  const bucketLabel = BUCKETS.find((bk) => bk.key === activeBucket)?.label || "All";
+
+  const buildReportModel = () => {
+    const totalWriteOff = rows.reduce(
+      (s, r) => s + (Number(r.writeOffValue) || 0),
+      0
+    );
+    return {
+      store: storeFromSettings(settings),
+      title: "Expiry Report",
+      meta: [
+        `View: ${bucketLabel}${debouncedFilter ? ` • Search: "${debouncedFilter}"` : ""}`,
+        `Expired: ${b?.expired?.count ?? 0} • ≤30d: ${b?.within30?.count ?? 0} • 31–90d: ${b?.within90?.count ?? 0}`,
+        `Generated: ${new Date().toLocaleString()}`,
+      ],
+      kpis: [
+        { label: "Expired (in stock)", value: `${b?.expired?.count ?? 0} • Rs ${money(b?.expired?.writeOffValue)}` },
+        { label: "Expiring ≤ 30 days", value: `${b?.within30?.count ?? 0} • Rs ${money(b?.within30?.writeOffValue)}` },
+        { label: "Expiring 31–90 days", value: `${b?.within90?.count ?? 0} • Rs ${money(b?.within90?.writeOffValue)}` },
+      ],
+      tables: [
+        {
+          title: `Items (${rows.length})`,
+          columns: [
+            { header: "S.No", align: "right" },
+            { header: "Product", align: "left" },
+            { header: "Generic", align: "left" },
+            { header: "Batch", align: "left" },
+            { header: "Expiry", align: "left" },
+            { header: "Status", align: "left" },
+            { header: "Qty", align: "right" },
+            { header: "Rack/Shelf", align: "left" },
+            { header: "Write-off (Rs)", align: "right" },
+          ],
+          rows: rows.map((r, i) => [
+            i + 1,
+            r.product?.name ?? "—",
+            r.product?.formula ?? "",
+            r.batchNumber ?? "",
+            (r.expiryDate || "").split("T")[0] || "—",
+            daysLabel(r.daysToExpiry ?? 0),
+            num(r.totalStock),
+            r.product?.shelfNumber ?? "",
+            money(r.writeOffValue),
+          ]),
+          foot: ["", "", "", "", "", "", "", "Total", money(totalWriteOff)],
+        },
+      ],
+    };
+  };
+
+  const onExportPdf = () => exportReportToPdf(buildReportModel(), `expiry-report-${new Date().toISOString().split("T")[0]}.pdf`);
+  const onPrint = () => printReport(buildReportModel());
+
   return (
     <div className="card p-3">
       <div className="flex flex-wrap justify-between items-center gap-3 mb-3">
@@ -120,6 +186,23 @@ export const ExpiryReport = () => {
             size="small"
             onClick={() => load(debouncedFilter)}
             loading={isLoading}
+          />
+          <Button
+            icon="pi pi-print"
+            label="Print"
+            size="small"
+            outlined
+            onClick={onPrint}
+            disabled={!rows.length}
+          />
+          <Button
+            icon="pi pi-file-pdf"
+            label="Export PDF"
+            severity="danger"
+            size="small"
+            outlined
+            onClick={onExportPdf}
+            disabled={!rows.length}
           />
         </div>
       </div>

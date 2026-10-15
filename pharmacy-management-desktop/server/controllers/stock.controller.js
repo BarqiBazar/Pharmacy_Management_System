@@ -77,9 +77,15 @@ const createStock = async (req, res) => {
     }
 
     // 4. Prepare stock data
-    const regularStock = Number(req.body.stock) || 0;
-    const bonusStock = Number(req.body.bonusStock) || 0;
-    const totalStock = regularStock + bonusStock;
+    const packing = Number(product?.packing) || 0;
+    const regularStock = Number(req.body.stock) || 0;       // Quantity (full packs)
+    const bonusStock = Number(req.body.bonusStock) || 0;    // Bonus (full packs)
+    const subQuantity = Number(req.body.subQuantity) || 0;  // Loose pieces (fraction of a pack)
+    // Fold loose pieces into the pack-based totals as a fractional pack so the POS
+    // pack/loose selling math (totalPacking = packing * totalStock) stays consistent.
+    const looseAsPacks = packing > 0 ? subQuantity / packing : 0;
+    const totalStock = regularStock + bonusStock + looseAsPacks;
+    const totalPacking = packing > 0 ? Math.round(packing * totalStock) : 0;
 
     const stock = {
       _id: uuid(),
@@ -91,14 +97,16 @@ const createStock = async (req, res) => {
       // core stock info
       regularStock,
       bonusStock,
+      subQuantity,
       totalStock,
-      totalPacking: product?.packing > 0 ? Number(product.packing) * totalStock : 0,
+      totalPacking,
       currentStock: totalStock,
       stockWarning: Number(req.body.stockWarning) || Math.ceil(totalStock * 0.1),
       // pricing
       purchasePrice: Number(req.body.purchasePrice) || 0,
       retailPrice: Number(req.body.retailPrice) || 0,
-      tradePrice: Number(req.body.purchasePrice) || 0,
+      // Trade price is no longer entered separately; mirror the purchase (net cost).
+      tradePrice: Number(req.body.tradePrice) || Number(req.body.purchasePrice) || 0,
       decreaseSalePercent: Number(req.body.decreaseSalePercent) || 0,
       // Tax info
       withHoldingTax: Number(req.body.withHoldingTax) || 0,
@@ -362,7 +370,8 @@ const updateStock = async (req, res) => {
       product: product,             // Embed full product object
       distributor: distributor,     // Embed full distributor object
       retailPrice: req.body.retailPrice ?? originalStock.retailPrice,
-      tradePrice: req.body.tradePrice ?? originalStock.tradePrice,
+      // Trade price mirrors the purchase (net cost) now that it isn't a separate field.
+      tradePrice: req.body.tradePrice ?? req.body.purchasePrice ?? originalStock.tradePrice,
       totalStock: req.body.totalStock ?? originalStock.totalStock,
       stockWarning: req.body.stockWarning ?? originalStock.stockWarning,
       decreaseSalePercent: req.body.decreaseSalePercent ?? originalStock.decreaseSalePercent,

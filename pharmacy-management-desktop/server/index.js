@@ -108,6 +108,7 @@ const routes = [
   './routes/reports.routes',
   './routes/disease.routes',
   './routes/doctor.routes',
+  './routes/backup.routes',
 ];
 
 routes.forEach(route => app.use('/', requireFromBase(route)));
@@ -119,6 +120,14 @@ async function startServer() {
     console.log('Setting up design docs...');
     await setupDesignDocs();
     console.log('Design docs setup complete');
+
+    // Start the local backup scheduler (auto daily/weekly/monthly backups).
+    try {
+      const { startScheduler } = requireFromBase('./utils/backup');
+      startScheduler();
+    } catch (e) {
+      console.error(`Failed to start backup scheduler: ${e.message}`);
+    }
 
     server = http.createServer(app);
     return new Promise((resolve, reject) => {

@@ -7,6 +7,14 @@ import { Tag } from "primereact/tag";
 import { useStock } from "@/features/stock/hooks/useStock";
 import { useTransaction } from "@/features/transaction/hooks/useTransaction";
 import { GlobalToastContext } from "@/providers/GlobalToastProvider";
+import { useSettings } from "@/hooks/useSettings";
+import {
+  exportReportToPdf,
+  printReport,
+  storeFromSettings,
+  pkr,
+  num,
+} from "@/utils/reportExport";
 
 /**
  * Phase 7 — Inventory report: stock valuation + fast/slow movers.
@@ -33,6 +41,7 @@ export const InventoryReport = () => {
   const { getValuation } = useStock();
   const { getMovers, isLoading } = useTransaction();
   const { showGlobalToast } = useContext(GlobalToastContext);
+  const { settings } = useSettings();
 
   const [valuation, setValuation] = useState(null);
   const [movers, setMovers] = useState(null);
@@ -81,10 +90,105 @@ export const InventoryReport = () => {
     return null;
   };
 
+  const hasData = !!(valuation || movers);
+
+  const buildReportModel = () => {
+    const cat = valuation?.byCategory || [];
+    return {
+      store: storeFromSettings(settings),
+      title: "Inventory Report",
+      meta: [
+        `Movers window: ${startDate} to ${endDate}`,
+        `Generated: ${new Date().toLocaleString()}`,
+      ],
+      kpis: [
+        { label: "Stock value (at cost)", value: pkr(valuation?.totalCostValue) },
+        { label: "Retail value", value: pkr(valuation?.totalRetailValue) },
+        { label: "Potential profit", value: pkr(valuation?.potentialProfit) },
+        { label: "SKUs", value: num(valuation?.skuCount ?? 0) },
+        { label: "Batches", value: num(valuation?.batchCount ?? 0) },
+      ],
+      tables: [
+        {
+          title: "Stock Valuation by Category",
+          columns: [
+            { header: "Category", align: "left" },
+            { header: "Qty (packs)", align: "right" },
+            { header: "Batches", align: "right" },
+            { header: "Value (cost)", align: "right" },
+            { header: "Value (retail)", align: "right" },
+          ],
+          rows: cat.map((r) => [
+            r.category ?? "—",
+            num(r.qty),
+            num(r.batches),
+            pkr(r.costValue),
+            pkr(r.retailValue),
+          ]),
+          foot: [
+            "Total",
+            num(cat.reduce((s, r) => s + (Number(r.qty) || 0), 0)),
+            num(cat.reduce((s, r) => s + (Number(r.batches) || 0), 0)),
+            pkr(valuation?.totalCostValue),
+            pkr(valuation?.totalRetailValue),
+          ],
+        },
+        {
+          title: `Fast / Slow Movers (${movers?.transactionCount ?? 0} paid sales)`,
+          columns: [
+            { header: "#", align: "right" },
+            { header: "Product", align: "left" },
+            { header: "Units sold", align: "right" },
+            { header: "Revenue", align: "right" },
+            { header: "Sale lines", align: "right" },
+            { header: "Rank", align: "left" },
+          ],
+          rows: moverRows.map((r, i) => [
+            i + 1,
+            r.product ?? "—",
+            num(r.qtySold),
+            pkr(r.revenue),
+            num(r.lines),
+            r.rank ? r.rank.toUpperCase() : "",
+          ]),
+        },
+      ],
+    };
+  };
+
+  const onExportPdf = () => {
+    if (!hasData) return;
+    exportReportToPdf(buildReportModel(), `inventory-report-${isoToday()}.pdf`);
+  };
+
+  const onPrint = () => {
+    if (!hasData) return;
+    printReport(buildReportModel());
+  };
+
   return (
     <div className="card p-3">
       <div className="flex items-center justify-between mb-3">
         <span className="text-xl font-semibold">Inventory Report</span>
+        <div className="flex gap-2">
+          <Button
+            label="Print"
+            icon="pi pi-print"
+            size="small"
+            outlined
+            onClick={onPrint}
+            disabled={!hasData}
+          />
+          <Button
+            label="Export PDF"
+            icon="pi pi-file-pdf"
+            severity="danger"
+            size="small"
+            outlined
+            onClick={onExportPdf}
+            disabled={!hasData}
+          />
+        </div>
       </div>
 
       {/* ---- Stock valuation ---- */}

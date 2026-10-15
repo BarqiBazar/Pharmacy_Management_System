@@ -1,18 +1,12 @@
 import React from "react";
 import CartItemTemplate from "./CartItemTemplate";
 
-const CartList = ({
-  items,
-  unitOptions,
-  updateCartItemQuantity,
-  removeFromCart,
-}) => {
+const CartList = ({ items, updateCartLine, removeFromCart }) => {
   return (
     <tbody>
       <CartItemTemplate
         items={items}
-        unitOptions={unitOptions}
-        updateCartItemQuantity={updateCartItemQuantity}
+        updateCartLine={updateCartLine}
         removeFromCart={removeFromCart}
       />
     </tbody>

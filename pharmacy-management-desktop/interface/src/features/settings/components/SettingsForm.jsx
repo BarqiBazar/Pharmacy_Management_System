@@ -9,7 +9,15 @@ const EXPIRY_POLICIES = [
   { label: "Block expired batches", value: "block" },
 ];
 
+const BACKUP_FREQUENCIES = [
+  { label: "Off (no automatic backup)", value: "off" },
+  { label: "Daily", value: "daily" },
+  { label: "Weekly", value: "weekly" },
+  { label: "Monthly", value: "monthly" },
+];
+
 import { useSetting } from "../hooks/useSetting";
+import { backupApi } from "../api/settingApi";
 import { useMacAddress } from "@/hooks/useMacAddress";
 import { GlobalToastContext } from "@/providers/GlobalToastProvider";
 import { useSettings } from "@/hooks/useSettings";
@@ -27,6 +35,7 @@ export const SettingsForm = ({ initialData, onSuccess, onCancel }) => {
     clinicSecondContactNumber: initialData?.clinicSecondContactNumber || "",
     licenseNumber: initialData?.licenseNumber || "",
     expiryPolicy: initialData?.expiryPolicy || "warn",
+    backupFrequency: initialData?.backupFrequency || "off",
     appointmentGap: initialData?.appointmentGap || 5,
     appointmentStartTime: initialData?.appointmentStartTime || "09:00",
     appointmentEndTime: initialData?.appointmentEndTime || "17:00",
@@ -37,9 +46,65 @@ export const SettingsForm = ({ initialData, onSuccess, onCancel }) => {
   const { createSetting, isLoading } = useSetting();
   const [isFormValid, setIsFormValid] = useState(false);
 
+  // Local backup status (last run, location, recent backups).
+  const [backupStatus, setBackupStatus] = useState(null);
+  const [backupRunning, setBackupRunning] = useState(false);
+
   useEffect(() => {
     loadSettings();
   }, [settings]);
+
+  useEffect(() => {
+    refreshBackupStatus();
+  }, []);
+
+  const refreshBackupStatus = async () => {
+    try {
+      const status = await backupApi.getStatus();
+      setBackupStatus(status);
+    } catch (error) {
+      // Non-fatal: the backup panel just shows "unavailable".
+      console.error("Failed to load backup status", error);
+    }
+  };
+
+  const formatDateTime = (iso) => {
+    if (!iso) return "Never";
+    try {
+      return new Date(iso).toLocaleString("en-PK", {
+        timeZone: "Asia/Karachi",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "numeric",
+        minute: "numeric",
+        hour12: true,
+      });
+    } catch {
+      return iso;
+    }
+  };
+
+  const handleBackupNow = async () => {
+    try {
+      setBackupRunning(true);
+      const result = await backupApi.runNow();
+      showGlobalToast({
+        severity: "success",
+        summary: "Backup Complete",
+        detail: `${result?.totalDocs ?? 0} records backed up.`,
+      });
+      await refreshBackupStatus();
+    } catch (error) {
+      showGlobalToast({
+        severity: "error",
+        summary: "Backup Failed",
+        detail: error?.response?.data?.message || "Could not create a backup.",
+      });
+    } finally {
+      setBackupRunning(false);
+    }
+  };
 
   const loadSettings = async () => {
     try {
@@ -51,6 +116,7 @@ export const SettingsForm = ({ initialData, onSuccess, onCancel }) => {
         clinicSecondContactNumber: settings?.clinicSecondContactNumber || "",
         licenseNumber: settings?.licenseNumber || "",
         expiryPolicy: settings?.expiryPolicy || "warn",
+        backupFrequency: settings?.backupFrequency || "off",
         appointmentGap: settings?.appointmentGap || 5,
         appointmentStartTime: settings?.appointmentStartTime || "09:00",
         appointmentEndTime: settings?.appointmentEndTime || "17:00",
@@ -316,6 +382,58 @@ export const SettingsForm = ({ initialData, onSuccess, onCancel }) => {
                     }}
                   />
                 </div>
+              )}
+            </div>
+          </fieldset>
+          <hr />
+          {/* Local Backup Settings */}
+          <fieldset className="border rounded-sm p-4">
+            <legend className="text-xl font-semibold">Local Backup</legend>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="w-full">
+                <label htmlFor="backupFrequency">Automatic Backup</label>
+                <Dropdown
+                  id="backupFrequency"
+                  value={formData.backupFrequency}
+                  options={BACKUP_FREQUENCIES}
+                  onChange={(e) =>
+                    setFormData((prev) => ({ ...prev, backupFrequency: e.value }))
+                  }
+                  placeholder="Select backup frequency"
+                  className="w-full"
+                />
+                <small className="text-gray-500 block mt-1">
+                  Data is saved automatically on this schedule to a local folder.
+                </small>
+              </div>
+
+              <div className="w-full flex flex-col justify-end">
+                <Button
+                  type="button"
+                  label={backupRunning ? "Backing up..." : "Backup Now"}
+                  icon="pi pi-save"
+                  className="p-button-outlined"
+                  onClick={handleBackupNow}
+                  disabled={backupRunning}
+                  loading={backupRunning}
+                />
+              </div>
+            </div>
+
+            <div className="mt-3 text-sm text-gray-600 space-y-1">
+              <p className="m-0">
+                <strong>Last backup:</strong>{" "}
+                {formatDateTime(backupStatus?.lastBackupAt)}
+              </p>
+              {backupStatus?.directory && (
+                <p className="m-0 break-all">
+                  <strong>Location:</strong> {backupStatus.directory}
+                </p>
+              )}
+              {typeof backupStatus?.totalBackups === "number" && (
+                <p className="m-0">
+                  <strong>Saved backups:</strong> {backupStatus.totalBackups}
+                </p>
               )}
             </div>
           </fieldset>

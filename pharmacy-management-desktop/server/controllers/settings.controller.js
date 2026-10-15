@@ -13,10 +13,13 @@ const createSettings = async (req, res) => {
     appointmentGap,
     appointmentStartTime,
     appointmentEndTime,
+    backupFrequency,
   } = req.body;
 
   try {
     const timeRegex = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+    const VALID_BACKUP_FREQUENCIES = ["off", "daily", "weekly", "monthly"];
 
     if (!timeRegex.test(appointmentStartTime) || !timeRegex.test(appointmentEndTime)) {
       return res.status(400).json({
@@ -78,6 +81,9 @@ const createSettings = async (req, res) => {
       clinicSecondContactNumber: clinicSecondContactNumber || existingDoc?.clinicSecondContactNumber,
       licenseNumber: licenseNumber || existingDoc?.licenseNumber || "",  // pharmacy drug-license #
       expiryPolicy: expiryPolicy || existingDoc?.expiryPolicy || "warn", // "warn" | "block" expired at checkout
+      backupFrequency: VALID_BACKUP_FREQUENCIES.includes(backupFrequency)
+        ? backupFrequency
+        : existingDoc?.backupFrequency || "off", // "off" | "daily" | "weekly" | "monthly"
       appointmentGap,
       appointmentStartTime,
       appointmentEndTime,
@@ -118,6 +124,7 @@ const getSettings = async (req, res) => {
           clinicSecondContactNumber: "",
           licenseNumber: "",
           expiryPolicy: "warn",
+          backupFrequency: "off",
           appointmentGap: 5,
           appointmentStartTime: "09:00",
           appointmentEndTime: "16:00",

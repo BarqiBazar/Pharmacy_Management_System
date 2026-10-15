@@ -5,9 +5,11 @@ import { Button } from "primereact/button";
 import { clearAuthCache } from "../utils/auth/authStore";
 import { useSettings } from "@/hooks/useSettings";
 import { useElectronAuth } from "@/hooks/useElectronAuth";
+import { useTheme } from "../providers/ThemeProvider";
 
 export default function Navbar() {
   const { settings, isLoading: isSettingsLoading } = useSettings();
+  const { theme, toggleTheme } = useTheme();
   const { authData, logout: clearAuthState } = useElectronAuth();
   const permissions = authData?.permissions || {};
   const userRole = authData?.role || "";
@@ -337,6 +339,15 @@ export default function Navbar() {
 
   const end = (
     <div className="flex gap-4 items-center">
+      <Button
+        icon={theme === "dark" ? "pi pi-sun" : "pi pi-moon"}
+        onClick={toggleTheme}
+        severity="secondary"
+        size="small"
+        aria-label="Toggle theme"
+        tooltip={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+        tooltipOptions={{ position: "bottom" }}
+      />
       {(hasPermission("transactions", "view") ||
         hasPermission("refunds", "view")) && (
           <Button

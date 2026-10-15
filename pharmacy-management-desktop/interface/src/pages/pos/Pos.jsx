@@ -4,6 +4,7 @@ import { DataView } from "primereact/dataview";
 import { Dialog } from "primereact/dialog";
 import { Dropdown } from "primereact/dropdown";
 import { InputText } from "primereact/inputtext";
+import { InputNumber } from "primereact/inputnumber";
 import { IconField } from "primereact/iconfield";
 import { DataTable } from "primereact/datatable";
 import { Column } from "primereact/column";
@@ -11,7 +12,7 @@ import { InputIcon } from "primereact/inputicon";
 import ViewAppointments from "../appointments";
 import printJs from "print-js";
 
-import { calculateItemPrice } from "@/utils/priceCalculations";
+import { calculateItemPrice, calculateLinePrice, expandCartItems } from "@/utils/priceCalculations";
 import { useCategory } from "@/features/categories/hooks/useCategory";
 import { useStock } from "@/features/stock/hooks/useStock";
 import { usePatient } from "@/features/patients/hooks/usePatient";
@@ -65,6 +66,13 @@ function Pos() {
     orderNumber: null,
   });
   const [receiptDetails, setReceiptDetails] = useState([]);
+  const [discountPercent, setDiscountPercent] = useState(null); // active quick-% (null = manual)
+  const posContainerRef = useRef(null);
+  const isResizingRef = useRef(false);
+  const [saleWidth, setSaleWidth] = useState(() => {
+    const saved = Number(localStorage.getItem("posSaleWidth"));
+    return saved >= 20 && saved <= 60 ? saved : 32; // sale panel width (% of the row)
+  });
   useEffect(() => {
     setTransactionDetails((prevTransactionDetails) => ({
       ...prevTransactionDetails,
@@ -292,40 +300,28 @@ function Pos() {
 
     setSelectedPatient(transaction.patient_id);
 
+    // Pending transactions store unit-type line items; fold them back into
+    // pack+loose cart lines.
     const itemsToAdd = transaction?.items?.map((item) => {
-      let totalPrice = 0;
-      if (item?.unitType === "subUnit") {
-        const subUnitPrice = item?.retailPrice / item?.product_packing;
-        const quantity = Number(item.quantity || 0);
-        totalPrice = Math.round(subUnitPrice * quantity);
-      } else {
-        totalPrice = Number(item.retailPrice) * Number(item.quantity);
+      const packing = Number(item?.product_packing || 1) || 1;
+      const isLoose = item?.unitType === "subUnit";
+      const qty = Number(item?.quantity || 0);
+      const packQty = isLoose ? 0 : qty;
+      const looseQty = isLoose ? qty : 0;
+
+      const availablePieces = Number(
+        item?.totalPacking || Number(item?.totalStock || 0) * packing
+      );
+      if (packQty * packing + looseQty > availablePieces) {
+        showGlobalToast({
+          severity: "warn",
+          summary: "Stock Limit Exceeded",
+          detail: `Not enough stock for ${item.product_name} (Batch: ${item.batchNumber}).`,
+        });
+        return null; // Skip this item
       }
 
-      // Validate stock availability
-      if (item.unitType === "subUnit") {
-        // For subUnit, check against totalPacking instead of totalStock
-        if (item.quantity > item.totalPacking) {
-          showGlobalToast({
-            severity: "warn",
-            summary: "Stock Limit Exceeded",
-            detail: `Cannot add more than ${item.totalPacking} subunits of ${item.product_name} (Batch: ${item.batchNumber}).`,
-          });
-          return null; // Skip this item
-        }
-      } else {
-        // For regular product units, keep the original check
-        if (item.quantity > item.totalStock) {
-          showGlobalToast({
-            severity: "warn",
-            summary: "Stock Limit Exceeded",
-            detail: `Cannot add more than ${item.totalStock} items of ${item.product_name} (Batch: ${item.batchNumber}).`,
-          });
-          return null; // Skip this item
-        }
-      }
-
-      return {
+      const line = {
         stock_id: item.stock_id,
         product_id: item.product_id,
         product_name: item.product_name,
@@ -336,12 +332,14 @@ function Pos() {
         formula: item.formula,
         retailPrice: item.retailPrice,
         purchasePrice: item.purchasePrice,
-        quantity: item.quantity,
-        unitType: item.unitType,
+        packQty,
+        looseQty,
         totalStock: item?.totalStock,
-        totalPrice,
-        shelfNumber: item?.shelfNumber
+        totalPacking: item?.totalPacking ?? availablePieces,
+        shelfNumber: item?.shelfNumber,
       };
+      line.totalPrice = calculateLinePrice(line);
+      return line;
     });
 
     const validItems = itemsToAdd.filter((item) => item !== null); // Exclude invalid items
@@ -421,66 +419,39 @@ function Pos() {
     loadPendingTransactions();
   }, []);
 
-  // Phase 4: pack vs loose selling. Labels only — values ("product"=whole pack,
-  // "subUnit"=loose unit) drive the stock math and must not change.
-  const unitOptions = [
-    { label: "Pack", value: "product" },
-    { label: "Loose", value: "subUnit" },
-  ];
-
-  const updateCartItemQuantity = (stockId, newQuantity, unitType) => {
+  // Update either the pack quantity or the loose (sub) quantity on a cart line.
+  // Both are optional; the combined pieces can't exceed what's in stock.
+  const updateCartLine = (stockId, field, value) => {
     setTransactionDetails((prevTransactionDetails) => {
       const updatedItems = prevTransactionDetails.items.map((item) => {
-        if (item?.stock_id === stockId) {
-          const itemPacking = Number(item?.product_packing || 1);
-          const mainUnitQuantity =
-            unitType === "subUnit"
-              ? Math.ceil(Number(newQuantity) / itemPacking)
-              : Number(newQuantity);
+        if (item?.stock_id !== stockId) return item;
 
-          // Calculate totalPacking for subUnit
-          const totalPacking = Number(item?.totalStock) * itemPacking;
+        const packing = Number(item?.product_packing || 1) || 1;
+        const next = { ...item, [field]: Math.max(0, Number(value) || 0) };
 
-          // Stock limit check
-          if (
-            (unitType === "product" &&
-              mainUnitQuantity > Number(item?.totalStock)) ||
-            (unitType === "subUnit" && Number(newQuantity) > totalPacking)
-          ) {
-            showGlobalToast({
-              severity: "warn",
-              summary: "Stock limit exceeded",
-              detail: `You cannot add more than ${unitType === "product"
-                ? item?.totalStock?.toFixed(0)
-                : totalPacking
-                } ${unitType === "product" ? "products" : "sub-units"} of ${item?.product_name
-                }`,
-              life: 3000,
-            });
-            return item; // Return original item
-          }
+        const soldPieces =
+          Number(next.packQty || 0) * packing + Number(next.looseQty || 0);
+        const availablePieces = Math.floor(
+          Number(item?.totalPacking || Number(item?.totalStock || 0) * packing)
+        );
 
-          // Create the updated item with the new unit type FIRST
-          const updatedItem = {
-            ...item,
-            quantity: Number(newQuantity),
-            unitType: unitType, // Make sure this is explicitly set
-          };
-
-          const totalPrice = calculateItemPrice(updatedItem);
-
-          return {
-            ...updatedItem,
-            totalPrice,
-          };
+        if (soldPieces > availablePieces) {
+          showGlobalToast({
+            severity: "warn",
+            summary: "Stock limit exceeded",
+            detail: `Only ${availablePieces} piece(s) (${Math.floor(
+              Number(item?.totalStock || 0)
+            )} pack[s]) of ${item?.product_name} are available.`,
+            life: 3000,
+          });
+          return item; // reject the change
         }
-        return item;
+
+        next.totalPrice = calculateLinePrice(next);
+        return next;
       });
 
-      return {
-        ...prevTransactionDetails,
-        items: updatedItems,
-      };
+      return { ...prevTransactionDetails, items: updatedItems };
     });
   };
 
@@ -516,78 +487,59 @@ function Pos() {
     );
 
     if (existingItem) {
-      // If the item already exists in the cart, update its quantity
-      // but MAINTAIN the existing unit type
-      const newQuantity = Number(existingItem.quantity) + 1;
+      // Clicking/scanning an item already in the cart adds one more whole pack.
+      const packing = Number(existingItem?.product_packing || 1) || 1;
+      const nextPackQty = Number(existingItem.packQty || 0) + 1;
+      const soldPieces =
+        nextPackQty * packing + Number(existingItem.looseQty || 0);
+      const availablePieces = Math.floor(
+        Number(
+          existingItem?.totalPacking ||
+            Number(existingItem?.totalStock || 0) * packing
+        )
+      );
 
-      // Use the existing unit type from the cart item
-      const currentUnitType = existingItem.unitType;
-
-      // Check against the appropriate stock value based on current unit type
-      const stockLimit =
-        currentUnitType === "subUnit"
-          ? Number(stock?.totalPacking)
-          : Number(stock?.totalStock);
-
-      if (newQuantity > stockLimit) {
-        const limitType = currentUnitType === "subUnit" ? "subunits" : "items";
+      if (soldPieces > availablePieces) {
         showGlobalToast({
           severity: "warn",
           summary: "Stock Limit Exceeded",
-          detail: `You cannot add more than ${stockLimit.toFixed(
-            0
-          )} ${limitType} of ${stock?.product_name} (Batch: ${stock?.batchNumber
-            })`,
+          detail: `You cannot add more of ${stock?.product?.name} (Batch: ${stock?.batchNumber}).`,
         });
         return;
       }
 
-      // Create updated item with existing unit type
-      const updatedItem = {
-        ...existingItem,
-        quantity: newQuantity,
-        unitType: currentUnitType, // Keep the existing unit type
-      };
-
-      // Calculate the price based on the existing unit type
-      const totalPrice = calculateItemPrice(updatedItem);
-
       setTransactionDetails((prevTransactionDetails) => ({
         ...prevTransactionDetails,
-        items: prevTransactionDetails.items.map((item) =>
-          item.stock_id === stock._id
-            ? {
-              ...updatedItem,
-              totalPrice,
-            }
-            : item
-        ),
+        items: prevTransactionDetails.items.map((item) => {
+          if (item.stock_id !== stock._id) return item;
+          const updated = { ...item, packQty: nextPackQty };
+          updated.totalPrice = calculateLinePrice(updated);
+          return updated;
+        }),
       }));
     } else {
-      // Add new item to cart
+      // Add new item to cart (defaults to 1 pack, 0 loose)
       if (Number(stock?.totalStock) > 0) {
+        const line = {
+          product_name: stock.product?.name,
+          stock_id: stock._id,
+          batchNumber: stock.batchNumber,
+          expiryDate: stock.expiryDate,
+          strength: stock.product?.strength,
+          formula: stock.product?.formula,
+          product_packing: stock.product?.packing,
+          totalStock: stock?.totalStock,
+          totalPacking: stock?.totalPacking,
+          retailPrice: stock.retailPrice,
+          purchasePrice: stock.purchasePrice,
+          packQty: 1,
+          looseQty: 0,
+          shelfNumber: stock.product?.shelfNumber,
+        };
+        line.totalPrice = calculateLinePrice(line);
         setTransactionDetails((prevTransactionDetails) => ({
           ...prevTransactionDetails,
-          items: [
-            ...prevTransactionDetails.items,
-            {
-              product_name: stock.product?.name,
-              stock_id: stock._id,
-              batchNumber: stock.batchNumber,
-              expiryDate: stock.expiryDate,
-              strength: stock.product?.strength,
-              formula: stock.product?.formula,
-              product_packing: stock.product?.packing,
-              totalStock: stock?.totalStock,
-              totalPacking: stock?.totalPacking,
-              retailPrice: stock.retailPrice,
-              purchasePrice: stock.purchasePrice,
-              quantity: 1,
-              unitType: "product", // Default for new items
-              totalPrice: Number(stock?.retailPrice),
-              shelfNumber: stock.product?.shelfNumber
-            },
-          ],
+          items: [...prevTransactionDetails.items, line],
         }));
       } else {
         showGlobalToast({
@@ -609,25 +561,14 @@ function Pos() {
   };
 
   useEffect(() => {
-    const calculateSubtotal = () => {
-      const total = transactionDetails.items.reduce((sum, item) => {
-        const itemPrice =
-          item.unitType === "subUnit"
-            ? Number(item.quantity || 0) *
-            (Number(item.retailPrice || 0) /
-              Number(item.product_packing || 1))
-            : Number(item.quantity || 0) * Number(item.retailPrice || 0);
-
-        return sum + itemPrice;
-      }, 0);
-
-      setTransactionDetails((prevTransactionDetails) => ({
-        ...prevTransactionDetails,
-        subTotal: Math.round(total),
-      }));
-    };
-
-    calculateSubtotal();
+    const total = transactionDetails.items.reduce(
+      (sum, item) => sum + calculateLinePrice(item),
+      0
+    );
+    setTransactionDetails((prevTransactionDetails) => ({
+      ...prevTransactionDetails,
+      subTotal: Math.round(total),
+    }));
   }, [transactionDetails.items]);
 
   const loadPatients = async () => {
@@ -689,6 +630,75 @@ function Pos() {
     }));
   };
 
+  // Combined base the discount applies to (medicines + procedures).
+  const procedureTotal = (procedures || []).reduce(
+    (t, p) => t + (Number(p?.fee) || 0),
+    0
+  );
+
+  // Quick-percentage discount (5/10/15/20%). Sets a flat amount off the current
+  // medicines + procedures subtotal. Passing 0 clears the discount.
+  const applyDiscountPercent = (pct) => {
+    const base = (Number(transactionDetails?.subTotal) || 0) + procedureTotal;
+    const amount = Math.round((base * pct) / 100);
+    setDiscountPercent(pct || null);
+    setTransactionDetails((prev) => ({ ...prev, discount: amount }));
+  };
+
+  // Manual discount typed by the operator — clears any active quick-% selection.
+  const onManualDiscount = (e) => {
+    setDiscountPercent(null);
+    handleDiscountChange(e);
+  };
+
+  // Keep a quick-% discount in sync as the cart / procedures change.
+  useEffect(() => {
+    if (!discountPercent) return;
+    const base = (Number(transactionDetails?.subTotal) || 0) + procedureTotal;
+    const amount = Math.round((base * discountPercent) / 100);
+    setTransactionDetails((prev) =>
+      prev.discount === amount ? prev : { ...prev, discount: amount }
+    );
+  }, [transactionDetails?.subTotal, procedureTotal, discountPercent]);
+
+  // ----- Resizable sale panel: drag the divider to rebalance widths -----
+  const startResize = (e) => {
+    e.preventDefault();
+    isResizingRef.current = true;
+    document.body.style.userSelect = "none";
+    document.body.style.cursor = "col-resize";
+  };
+
+  useEffect(() => {
+    const onMove = (e) => {
+      if (!isResizingRef.current || !posContainerRef.current) return;
+      const rect = posContainerRef.current.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const rightPct = ((rect.right - e.clientX) / rect.width) * 100;
+      setSaleWidth(Math.min(60, Math.max(20, rightPct)));
+    };
+    const onUp = () => {
+      if (!isResizingRef.current) return;
+      isResizingRef.current = false;
+      document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("posSaleWidth", String(Math.round(saleWidth)));
+    } catch {
+      /* ignore */
+    }
+  }, [saleWidth]);
+
   const handleServiceFeeChange = (e) => {
     const serviceFee = e.value;
     const subTotal = transactionDetails?.subTotal;
@@ -729,19 +739,9 @@ function Pos() {
       transactionDetails?.items?.length ||
       transactionDetails?.procedures?.length
     ) {
-      // Calculate total fee from procedures if available
-      const totalProcedureFee = procedures
-        ? procedures.reduce((total, procedure) => total + procedure.fee, 0)
-        : 0;
-
-      // Set the total bill as subTotal from transactionDetails + totalProcedureFee
-      const newTotal = transactionDetails.subTotal + totalProcedureFee;
-
-      setTransactionDetails((prevTransactionDetails) => ({
-        ...prevTransactionDetails,
-        grandTotal: newTotal,
-      }));
-
+      // grandTotal is already kept up to date by the effect below
+      // (subTotal - discount + fee + serviceFee + procedures) — just open the
+      // dialog. Do NOT recompute it here or the discount gets dropped.
       setPreTransactionDialog(true);
     } else {
       showGlobalToast({
@@ -754,9 +754,15 @@ function Pos() {
 
   const processTransaction = async () => {
     try {
-      const response = await createTransaction(transactionDetails);
+      // Expand pack+loose cart lines into the unit-type items the backend/receipt expect.
+      const expandedItems = expandCartItems(transactionDetails.items);
+      const response = await createTransaction({
+        ...transactionDetails,
+        items: expandedItems,
+      });
       const receiptDetails = {
         ...transactionDetails,
+        items: expandedItems,
         orderNumber: response?.orderNumber,
         createdAt: response?.createdAt,
       };
@@ -920,12 +926,17 @@ function Pos() {
   }, []);
 
   return (
-    <div className="flex flex-col md:flex-row gap-4 bg-white w-full justify-start">
+    <>
       <div
-        className="borderw-full md:w-[70%] rounded"
-        style={{ minHeight: "calc(100vh - 150px)" }}
+        ref={posContainerRef}
+        className="flex bg-white w-full justify-start gap-1"
+        style={{ minHeight: "calc(100vh - 115px)" }}
       >
-        <div className="flex justify-between items-center gap-2 p-2 ">
+        <div
+          className="rounded flex-1 min-w-0 flex flex-col overflow-hidden"
+          style={{ height: "calc(100vh - 115px)" }}
+        >
+        <div className="flex justify-between items-center gap-2 p-2 flex-shrink-0">
           <div className="flex items-center gap-4 rounded p-2 overflow-x-auto scrollbar">
             <Button
               size="small"
@@ -968,7 +979,7 @@ function Pos() {
           </div>
         </div>
 
-        <div className="p-2">
+        <div className="p-2 pos-products flex-1 min-h-0 flex flex-col">
           <DataView
             value={stock || []}
             layout="grid"
@@ -985,13 +996,25 @@ function Pos() {
             emptyMessage="No Stock Found..."
           />
         </div>
-      </div>
+        </div>
 
-      <div
-        className="border w-full md:w-[30%] rounded relative"
-        style={{ minHeight: "calc(100vh - 100px)" }}
-      >
-        <div className="p-field">
+        {/* Drag divider — resize the sale panel */}
+        <div
+          onMouseDown={startResize}
+          className="w-2 flex-shrink-0 cursor-col-resize flex items-center justify-center hover:bg-blue-100 rounded transition-colors"
+          title="Drag to resize the sale panel"
+        >
+          <div className="w-1 h-12 bg-gray-300 rounded-full" />
+        </div>
+
+        <div
+          className="border rounded flex-shrink-0 flex flex-col overflow-hidden"
+          style={{
+            width: `${saleWidth}%`,
+            height: "calc(100vh - 115px)",
+          }}
+        >
+        <div className="p-field flex-shrink-0">
           <div className="flex flex-col gap-2">
             <Button
               label="Show Pending Transactions"
@@ -1039,16 +1062,16 @@ function Pos() {
           </div>
         </div>
 
-        <div className="mt-4 flex flex-col">
-          <div className="overflow-x-auto">
-            <div className="p-2 border rounded">
+        <div className="mt-4 flex flex-col flex-1 min-h-0">
+          <div className="flex-1 min-h-0 flex flex-col">
+            <div className="p-2 border rounded flex-1 min-h-0 flex flex-col">
               <table className="table-auto w-full border-collapse">
                 <colgroup>
-                  <col style={{ width: "30%" }} />
-                  <col style={{ width: "30%" }} />
-                  <col style={{ width: "15%" }} />
-                  <col style={{ width: "15%" }} />
-                  <col style={{ width: "10%" }} />
+                  <col style={{ width: "34%" }} />
+                  <col style={{ width: "18%" }} />
+                  <col style={{ width: "18%" }} />
+                  <col style={{ width: "18%" }} />
+                  <col style={{ width: "12%" }} />
                 </colgroup>
                 <thead className="border-b">
                   <tr>
@@ -1056,10 +1079,10 @@ function Pos() {
                       Medicine
                     </th>
                     <th className="py-2 text-start font-medium uppercase">
-                      Unit Type
+                      Packs
                     </th>
                     <th className="py-2 text-start font-medium uppercase">
-                      Qty
+                      Loose
                     </th>
                     <th className="py-2 text-start font-medium uppercase">
                       Price
@@ -1082,22 +1105,21 @@ function Pos() {
                   </tr>
                 </thead>
               </table>
-              <div className="max-h-[350px] overflow-y-auto">
+              <div className="flex-1 min-h-0 overflow-y-auto">
                 <table
                   className="table-auto w-full border-collapse divide-y divide-gray-200"
                   style={{ tableLayout: "fixed" }}
                 >
                   <colgroup>
-                    <col style={{ width: "30%" }} />
-                    <col style={{ width: "30%" }} />
-                    <col style={{ width: "15%" }} />
-                    <col style={{ width: "15%" }} />
-                    <col style={{ width: "10%" }} />
+                    <col style={{ width: "34%" }} />
+                    <col style={{ width: "18%" }} />
+                    <col style={{ width: "18%" }} />
+                    <col style={{ width: "18%" }} />
+                    <col style={{ width: "12%" }} />
                   </colgroup>
                   <CartList
                     items={transactionDetails?.items || []}
-                    unitOptions={unitOptions}
-                    updateCartItemQuantity={updateCartItemQuantity}
+                    updateCartLine={updateCartLine}
                     removeFromCart={removeFromCart}
                   />
                 </table>
@@ -1105,8 +1127,47 @@ function Pos() {
             </div>
           </div>
 
-          <div className="absolute bottom-0 mt-4 w-full border-t">
+          <div className="w-full border-t flex-shrink-0">
             <div className="p-3">
+              {/* Discount — manual amount + quick percentages */}
+              <div className="mb-3">
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="posDiscount" className="text-sm font-medium">
+                    Discount
+                  </label>
+                  <div className="flex items-center gap-1">
+                    {[5, 10, 15, 20].map((pct) => (
+                      <Button
+                        key={pct}
+                        label={`${pct}%`}
+                        size="small"
+                        text
+                        severity={discountPercent === pct ? "primary" : "secondary"}
+                        className="p-1 text-xs"
+                        onClick={() => applyDiscountPercent(pct)}
+                      />
+                    ))}
+                    <Button
+                      icon="pi pi-times"
+                      size="small"
+                      text
+                      severity="danger"
+                      className="p-1"
+                      tooltip="Clear discount"
+                      tooltipOptions={{ position: "left" }}
+                      onClick={() => applyDiscountPercent(0)}
+                    />
+                  </div>
+                </div>
+                <InputNumber
+                  id="posDiscount"
+                  value={transactionDetails?.discount}
+                  onValueChange={onManualDiscount}
+                  className="w-full p-inputtext-sm"
+                  min={0}
+                  placeholder="Manual discount amount"
+                />
+              </div>
               <div className="my-4 flex items-center justify-between">
                 {/* Items Total */}
                 <p className="text-lg">Items Total</p>
@@ -1132,6 +1193,30 @@ function Pos() {
                       )
                       : 0
                   )}
+                </p>
+              </div>
+
+              {/* Discount applied */}
+              {Number(transactionDetails?.discount) > 0 && (
+                <div className="my-2 flex items-center justify-between text-red-600">
+                  <p className="text-lg">Discount</p>
+                  <p className="text-lg font-semibold">
+                    -
+                    {new Intl.NumberFormat("en-PK", {
+                      style: "currency",
+                      currency: "PKR",
+                    }).format(transactionDetails?.discount || 0)}
+                  </p>
+                </div>
+              )}
+              {/* Grand Total */}
+              <div className="my-2 flex items-center justify-between border-t pt-2">
+                <p className="text-lg font-semibold">Grand Total</p>
+                <p className="text-xl font-bold">
+                  {new Intl.NumberFormat("en-PK", {
+                    style: "currency",
+                    currency: "PKR",
+                  }).format(transactionDetails?.grandTotal || 0)}
                 </p>
               </div>
 
@@ -1161,6 +1246,7 @@ function Pos() {
               </div>
             </div>
           </div>
+        </div>
         </div>
       </div>
 
@@ -1204,8 +1290,7 @@ function Pos() {
       >
         <ViewAppointments />
       </Dialog>
-
-    </div>
+    </>
   );
 }
 

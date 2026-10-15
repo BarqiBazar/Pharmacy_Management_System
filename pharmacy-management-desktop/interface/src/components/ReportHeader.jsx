@@ -5,31 +5,29 @@ export const ReportHeader = () => {
 
   return (
     <>
-      <header className="flex items-start gap-2 w-full">
-        <article className="m-0 w-[30%]">
-          <img
-            src={settings?.logo}
-            alt="logo"
-            className="h-24 w-24 object-cover border border-gray-200"
-          />
-        </article>
-        <article className="m-0 w-[70%]">
-          <p className="font-semibold text-center m-0">
-            {settings?.clinicName}
+      <header className="w-full text-center">
+        {/* Store name — big heading. Editable in Settings (Pharmacy Name). */}
+        <h1 className="text-xl font-bold uppercase leading-tight m-0">
+          {settings?.clinicName}
+        </h1>
+
+        {settings?.clinicLocation && (
+          <p className="text-xs m-0">{settings.clinicLocation}</p>
+        )}
+
+        {/* Phone numbers — editable in Settings. */}
+        {settings?.clinicContactNumber && (
+          <p className="text-xs m-0">{settings.clinicContactNumber}</p>
+        )}
+        {settings?.clinicSecondContactNumber && (
+          <p className="text-xs m-0">{settings.clinicSecondContactNumber}</p>
+        )}
+
+        {settings?.licenseNumber && (
+          <p className="text-xs m-0 font-semibold">
+            Drug Lic. #: {settings.licenseNumber}
           </p>
-          <p className="text-xs text-center m-0">{settings?.clinicLocation}</p>
-          <p className="text-xs text-center m-0">
-            {settings?.clinicContactNumber}
-          </p>
-          <p className="text-xs text-center m-0">
-            {settings?.clinicSecondContactNumber}
-          </p>
-          {settings?.licenseNumber && (
-            <p className="text-xs text-center m-0 font-semibold">
-              Drug Lic. #: {settings.licenseNumber}
-            </p>
-          )}
-        </article>
+        )}
       </header>
     </>
   );

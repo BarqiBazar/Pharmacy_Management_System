@@ -24,19 +24,28 @@ function StaffLogin() {
   const navigate = useNavigate();
 
   const [buttonLoading, setButtonLoading] = useState(false);
+  // Whether a valid server address is already saved. When it is, the address
+  // field stays hidden so staff only type username + password.
+  const [serverConfigured, setServerConfigured] = useState(false);
+  const [editServer, setEditServer] = useState(false);
   const { login } = useStaff();
+
+  const isConfigured = (url) =>
+    !!url && !/x\.x/i.test(url) && /^https?:\/\/.+/i.test(url);
 
   // 🟢 Load saved server URL when app starts
   useEffect(() => {
     const fetchSavedServer = async () => {
       try {
         const savedServer = await window.electronAPI.getServerUrl();
-        if (savedServer) {
+        if (isConfigured(savedServer)) {
           console.log("Loaded saved server:", savedServer);
           setCredentials((prev) => ({ ...prev, server: savedServer }));
+          setServerConfigured(true);
         } else {
           console.log("No saved server found, using default");
           setCredentials((prev) => ({ ...prev, server: "http://192.168.x.x:8200" }));
+          setServerConfigured(false);
         }
       } catch (err) {
         console.error("Error loading saved server:", err);
@@ -55,6 +64,7 @@ function StaffLogin() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setButtonLoading(true);
     const responseData = { id: "", token: "", permissions: {} };
 
     try {
@@ -64,6 +74,8 @@ function StaffLogin() {
       const savedServer = result?.saved || server;
       // Live-update the in-memory axios baseURL so subsequent requests don't keep hitting the old IP
       setApiBaseUrl(savedServer);
+      setServerConfigured(true);
+      setEditServer(false);
       console.log("Server URL saved as:", savedServer);
 
       // 🟢 Login API
@@ -138,23 +150,42 @@ function StaffLogin() {
         <hr />
 
         <form onSubmit={handleSubmit}>
-          {/* Server Address */}
-          <div className="mb-3">
-            <label htmlFor="server" className="block text-900 font-medium mb-2">
-              Server Address
-            </label>
-            <InputText
-              id="server"
-              type="text"
-              placeholder="Enter server address (e.g. http://localhost:8200)"
-              className="w-full mb-3 p-inputtext-sm"
-              value={credentials.server}
-              onChange={(e) =>
-                setCredentials({ ...credentials, server: e.target.value })
-              }
-              required
-            />
-          </div>
+          {/* Server Address — shown only on first run or when changing it */}
+          {(!serverConfigured || editServer) ? (
+            <div className="mb-3">
+              <label htmlFor="server" className="block text-900 font-medium mb-2">
+                Server Address
+              </label>
+              <InputText
+                id="server"
+                type="text"
+                placeholder="Enter server address (e.g. http://192.168.1.50:8200)"
+                className="w-full mb-1 p-inputtext-sm"
+                value={credentials.server}
+                onChange={(e) =>
+                  setCredentials({ ...credentials, server: e.target.value })
+                }
+                required
+              />
+              <small className="text-gray-500">
+                The address of the Pharmacy POS server PC on your network.
+              </small>
+            </div>
+          ) : (
+            <div className="mb-3 flex items-center justify-between text-sm text-gray-600 bg-gray-50 border rounded px-3 py-2">
+              <span className="truncate">
+                <i className="pi pi-server mr-2 text-gray-400" />
+                {credentials.server}
+              </span>
+              <button
+                type="button"
+                className="text-blue-600 hover:underline ml-2 shrink-0"
+                onClick={() => setEditServer(true)}
+              >
+                Change
+              </button>
+            </div>
+          )}
 
           {/* Username */}
           <div className="mb-3">
@@ -206,6 +237,7 @@ function StaffLogin() {
               loading={buttonLoading}
             />
             <Button
+              type="button"
               size="small"
               label="Login as Admin"
               className="p-button-outlined w-full"

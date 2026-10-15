@@ -14,6 +14,14 @@
   "
     />
     <title>Pharmacy POS</title>
+    <script>
+      // Apply the saved theme class before paint to avoid a light flash on load.
+      try {
+        if ((localStorage.getItem("app-theme") || "light") === "dark") {
+          document.documentElement.classList.add("dark");
+        }
+      } catch (e) {}
+    </script>
   </head>
 
   <body>

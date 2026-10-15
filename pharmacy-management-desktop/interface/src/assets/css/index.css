@@ -400,3 +400,146 @@ layer(primereact);
 .appointment-medicine-quantity>.p-inputnumber>.p-inputnumber-button{
   display: none;
 }
+
+/* =====================================================================
+   DARK MODE
+   PrimeReact components are restyled by swapping the dark theme stylesheet
+   at runtime (see ThemeProvider). These rules remap the hardcoded Tailwind
+   light palette (bg-white, gray text/borders, soft accent tints) onto the
+   active dark theme's design tokens so plain HTML elements match too.
+   They only take effect under `html.dark` and never touch PDF/print export
+   (jsPDF builds its own document; receipts print via print-js styles).
+   ===================================================================== */
+
+/* Smooth the flip between light and dark */
+html body,
+html .bg-white,
+html .p-component {
+  transition: background-color 0.18s ease, border-color 0.18s ease,
+    color 0.18s ease;
+}
+
+html.dark body {
+  background-color: var(--surface-ground, #111827);
+  color: var(--text-color, rgba(255, 255, 255, 0.87));
+}
+
+/* --- Surfaces --- */
+html.dark .bg-white {
+  background-color: var(--surface-card, #1f2937) !important;
+  color: var(--text-color, rgba(255, 255, 255, 0.87));
+}
+html.dark .bg-gray-50,
+html.dark .bg-gray-100 {
+  background-color: var(--surface-100, #374151) !important;
+}
+html.dark .bg-gray-200 {
+  background-color: var(--surface-200, #4b5563) !important;
+}
+html.dark .hover\:bg-gray-50:hover,
+html.dark .hover\:bg-gray-100:hover,
+html.dark .hover\:bg-gray-200:hover {
+  background-color: var(--surface-200, #4b5563) !important;
+}
+
+/* --- Text --- */
+html.dark .text-gray-900,
+html.dark .text-gray-800,
+html.dark .text-gray-700 {
+  color: var(--text-color, rgba(255, 255, 255, 0.87)) !important;
+}
+html.dark .text-gray-600,
+html.dark .text-gray-500,
+html.dark .text-gray-400 {
+  color: var(--text-color-secondary, rgba(255, 255, 255, 0.6)) !important;
+}
+
+/* --- Borders & dividers --- */
+html.dark .border,
+html.dark [class*="border-gray-"] {
+  border-color: var(--surface-border, rgba(255, 255, 255, 0.12)) !important;
+}
+html.dark [class*="divide-gray-"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--surface-border, rgba(255, 255, 255, 0.12)) !important;
+}
+
+/* --- Accent text: lift to brighter shades for contrast on dark --- */
+html.dark .text-red-500,
+html.dark .text-red-600,
+html.dark .text-red-700,
+html.dark .text-red-800 {
+  color: #f87171 !important;
+}
+html.dark .text-green-500,
+html.dark .text-green-600,
+html.dark .text-green-700,
+html.dark .text-green-800 {
+  color: #4ade80 !important;
+}
+html.dark .text-blue-500,
+html.dark .text-blue-600,
+html.dark .text-blue-700,
+html.dark .text-blue-800 {
+  color: #60a5fa !important;
+}
+html.dark .text-purple-500,
+html.dark .text-purple-600 {
+  color: #c084fc !important;
+}
+html.dark .text-yellow-800 {
+  color: #fbbf24 !important;
+}
+
+/* --- Soft accent backgrounds: translucent tints that read on dark --- */
+html.dark .bg-red-50,
+html.dark .bg-red-100 {
+  background-color: rgba(248, 113, 113, 0.16) !important;
+}
+html.dark .bg-green-50,
+html.dark .bg-green-100 {
+  background-color: rgba(74, 222, 128, 0.16) !important;
+}
+html.dark .bg-blue-50,
+html.dark .bg-blue-100 {
+  background-color: rgba(96, 165, 250, 0.16) !important;
+}
+html.dark .bg-purple-50 {
+  background-color: rgba(192, 132, 252, 0.16) !important;
+}
+html.dark [class*="border-red-"] {
+  border-color: rgba(248, 113, 113, 0.4) !important;
+}
+html.dark [class*="border-green-"] {
+  border-color: rgba(74, 222, 128, 0.4) !important;
+}
+html.dark [class*="border-blue-"] {
+  border-color: rgba(96, 165, 250, 0.4) !important;
+}
+
+/* --- Dark scrollbars --- */
+html.dark .scrollbar::-webkit-scrollbar-track {
+  background: #1f2937;
+}
+html.dark .scrollbar::-webkit-scrollbar-thumb {
+  background: #4b5563;
+  border: 3px solid #1f2937;
+}
+html.dark .scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #6b7280;
+}
+
+/* =====================================================================
+   POS product grid: fill the panel so the paginator stays pinned to the
+   bottom instead of collapsing up under a short product list.
+   ===================================================================== */
+.pos-products .p-dataview {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.pos-products .p-dataview .p-dataview-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}

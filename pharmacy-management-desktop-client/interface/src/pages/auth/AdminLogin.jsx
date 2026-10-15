@@ -1,4 +1,4 @@
-import { useState, useContext } from "react";
+import { useState, useContext, useEffect } from "react";
 import { InputText } from "primereact/inputtext";
 import { Button } from "primereact/button";
 import { useNavigate } from "react-router-dom";
@@ -17,8 +17,22 @@ function AdminLogin() {
   const navigate = useNavigate();
   const [buttonLoading, setButtonLoading] = useState(false);
 
-  // Always use local server for the server-UI bundle
-  const base = "http://localhost:8200/";
+  // The client connects to the Pharmacy POS server over the LAN. Use the server
+  // address configured on the Staff Login screen (falls back to localhost).
+  const [base, setBase] = useState("http://localhost:8200/");
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const saved = await window.electronAPI.getServerUrl();
+        if (saved && /^https?:\/\/.+/i.test(saved)) {
+          setBase(saved.replace(/\/+$/g, "") + "/");
+        }
+      } catch (err) {
+        console.error("Error loading saved server:", err);
+      }
+    })();
+  }, []);
 
   // Try multiple mount points in order
   const LOGIN_PATHS = [
@@ -46,7 +60,7 @@ function AdminLogin() {
     }
     // If we exhausted all fallbacks, throw the last error we saw (or a generic one)
     throw (
-      lastErr || new Error("All admin login endpoints are unreachable on localhost:8200")
+      lastErr || new Error(`All admin login endpoints are unreachable on ${base}`)
     );
   };
 
@@ -83,7 +97,7 @@ function AdminLogin() {
         (status === 401
           ? "Invalid email or password."
           : error?.code === "ERR_NETWORK"
-            ? "Cannot reach http://localhost:8200. Is the server running?"
+            ? `Cannot reach ${base}. Is the server running and the address correct?`
             : "Something went wrong during login.");
       showGlobalToast({ severity: "error", summary: "Error", detail });
       console.error("Admin Login Error:", error);
