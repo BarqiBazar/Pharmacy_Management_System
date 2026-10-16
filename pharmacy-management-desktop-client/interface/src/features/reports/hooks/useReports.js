@@ -51,8 +51,11 @@ export const useReports = () => {
         } finally { setIsLoading(false); }
     }, []);
 
+    const getDailySummary = async (date) => reportApi.getDailySummary(date);
+
     return {
         isLoading,
+        getDailySummary,
         getSalesSummary,
         exportSalesSummary,
         getDailyInventoryLedger,

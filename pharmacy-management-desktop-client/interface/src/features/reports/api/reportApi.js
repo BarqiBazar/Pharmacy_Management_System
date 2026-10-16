@@ -5,6 +5,11 @@ import { apiClient } from "../../../utils/api/apiClient";
  * Reports API service
  */
 export const reportApi = {
+    getDailySummary: async (date) => {
+        const res = await apiClient.get(`reports/daily-summary?date=${date}`);
+        return res?.data;
+    },
+
     getSalesSummary: async (params = {}) => {
         const query = new URLSearchParams();
         if (params.startDate) query.set("startDate", params.startDate);

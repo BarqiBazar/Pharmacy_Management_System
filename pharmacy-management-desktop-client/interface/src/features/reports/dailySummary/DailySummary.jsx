@@ -1,0 +1,399 @@
+import { useEffect, useState } from "react";
+import { Button } from "primereact/button";
+import { Calendar } from "primereact/calendar";
+import { Tag } from "primereact/tag";
+import { DataTable } from "primereact/datatable";
+import { Column } from "primereact/column";
+
+import { useReports } from "../hooks/useReports";
+import { useSettings } from "@/hooks/useSettings";
+import { exportReportToPdf, storeFromSettings, pkr, num } from "@/utils/reportExport";
+
+const currency = (n) =>
+  new Intl.NumberFormat("en-PK", { style: "currency", currency: "PKR" }).format(
+    Number.isFinite(Number(n)) ? Number(n) : 0
+  );
+
+const toYMD = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+const startOfToday = () => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+};
+
+const TONES = {
+  blue: { chip: "bg-blue-100 text-blue-600 dark:bg-blue-900/40 dark:text-blue-300", ring: "ring-blue-500" },
+  green: { chip: "bg-green-100 text-green-600 dark:bg-green-900/40 dark:text-green-300", ring: "ring-green-500" },
+  red: { chip: "bg-red-100 text-red-600 dark:bg-red-900/40 dark:text-red-300", ring: "ring-red-500" },
+  orange: { chip: "bg-orange-100 text-orange-600 dark:bg-orange-900/40 dark:text-orange-300", ring: "ring-orange-500" },
+  purple: { chip: "bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-300", ring: "ring-purple-500" },
+};
+
+const StatCard = ({ label, value, sub, icon, tone = "blue", valueClass = "", active, onClick, hint }) => {
+  const t = TONES[tone];
+  const clickable = typeof onClick === "function";
+  return (
+    <div
+      role={clickable ? "button" : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={(e) => clickable && (e.key === "Enter" || e.key === " ") && onClick()}
+      className={[
+        "bg-white dark:bg-gray-800 shadow rounded-lg p-4 flex items-start gap-3 transition border border-gray-300 dark:border-gray-600",
+        clickable ? "cursor-pointer hover:shadow-md hover:-translate-y-0.5" : "",
+        active ? `ring-2 ${t.ring}` : "",
+      ].join(" ")}
+    >
+      <div className={`${t.chip} rounded-lg flex items-center justify-center flex-shrink-0`} style={{ width: "2.75rem", height: "2.75rem" }}>
+        <i className={`pi ${icon} text-xl`} />
+      </div>
+      <div className="min-w-0">
+        <p className="text-gray-500 dark:text-gray-400 text-sm">{label}</p>
+        <p className={`text-xl font-bold text-gray-800 dark:text-gray-100 ${valueClass}`}>{value}</p>
+        {sub && <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{sub}</p>}
+        {hint && (
+          <p className={`text-xs mt-1 font-medium ${active ? "text-blue-600 dark:text-blue-300" : "text-gray-400"}`}>
+            {active ? "Showing details below" : hint}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const Mini = ({ label, value }) => (
+  <div className="rounded-md bg-gray-50 dark:bg-gray-900/40 px-3 py-2">
+    <p className="text-xs text-gray-500 dark:text-gray-400">{label}</p>
+    <p className="font-semibold text-gray-800 dark:text-gray-100">{value}</p>
+  </div>
+);
+
+const ShareBar = ({ pct, color }) => (
+  <div className="flex items-center gap-2" style={{ minWidth: "7rem" }}>
+    <div className="flex-1 h-2 rounded bg-gray-200 dark:bg-gray-700 overflow-hidden">
+      <div className={`h-full ${color}`} style={{ width: `${Math.min(100, Math.max(0, pct))}%` }} />
+    </div>
+    <span className="text-xs text-gray-500 dark:text-gray-400 w-10 text-right">{pct.toFixed(0)}%</span>
+  </div>
+);
+
+/**
+ * Home dashboard tab: one day's sales, profit, inventory sold and inventory added.
+ * Opens on today; the arrows / calendar move to other days.
+ */
+export default function DailySummary() {
+  const { getDailySummary } = useReports();
+  const { settings } = useSettings();
+  const [date, setDate] = useState(startOfToday);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [view, setView] = useState("sold"); // "sold" | "added"
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      try {
+        const res = await getDailySummary(toYMD(date));
+        if (!cancelled) setData(res);
+      } catch (e) {
+        console.error("Error loading daily summary:", e);
+        if (!cancelled) setData(null);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [date]);
+
+  const shift = (days) =>
+    setDate((d) => {
+      const n = new Date(d);
+      n.setDate(n.getDate() + days);
+      return n;
+    });
+
+  const isToday = toYMD(date) === toYMD(new Date());
+  const profit = data?.profit?.netProfit ?? 0;
+  const sold = data?.inventorySold;
+  const added = data?.inventoryAdded;
+  const soldQty = (sold?.rows || []).reduce((a, r) => a + Number(r.quantity || 0), 0);
+  const addedQty = (added?.rows || []).reduce((a, r) => a + Number(r.quantity || 0), 0);
+  const soldMargin = sold?.totalRevenue ? ((sold.totalRevenue - sold.totalCost) / sold.totalRevenue) * 100 : 0;
+  const addedMargin = added?.totalRetailValue ? ((added.totalRetailValue - added.totalCost) / added.totalRetailValue) * 100 : 0;
+
+  const onDownloadPdf = () => {
+    if (!data) return;
+    const soldRows = sold?.rows || [];
+    const addedRows = added?.rows || [];
+    const model = {
+      store: storeFromSettings(settings),
+      title: "Daily Summary Report",
+      meta: [
+        `Date: ${date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}`,
+        `Generated: ${new Date().toLocaleString()}`,
+      ],
+      kpis: [
+        { label: "Sale of the Day", value: pkr(data.sales?.netSales) },
+        { label: "Profit of the Day", value: pkr(data.profit?.netProfit) },
+        { label: "Inventory Sold", value: pkr(sold?.totalRevenue) },
+        { label: "Inventory Added", value: pkr(added?.totalCost) },
+      ],
+      orientation: "landscape",
+      tables: [
+        {
+          title: "Sales & Profit",
+          columns: [{ header: "Item" }, { header: "Amount", align: "right" }],
+          rows: [
+            ["Number of sales", num(data.sales?.transactions)],
+            ["Total sales", pkr(data.sales?.totalSales)],
+            ["Refunds", pkr(data.sales?.refunds)],
+            ["Net sales", pkr(data.sales?.netSales)],
+            ["Gross profit", pkr(data.profit?.grossProfit)],
+            ["Profit impact of refunds", pkr(data.profit?.refundsAdjustment)],
+            ["Expenses", pkr(data.profit?.expenses)],
+          ],
+          foot: ["Net profit", pkr(data.profit?.netProfit)],
+        },
+        {
+          title: "Inventory Sold",
+          columns: [
+            { header: "#", align: "center" },
+            { header: "Product" },
+            { header: "Batch" },
+            { header: "Sold as" },
+            { header: "Qty", align: "right" },
+            { header: "Cost", align: "right" },
+            { header: "Sale Amount", align: "right" },
+            { header: "Profit", align: "right" },
+            { header: "Share", align: "right" },
+          ],
+          rows: soldRows.map((r, i) => [
+            i + 1,
+            r.product,
+            r.batchNumber,
+            r.unit,
+            num(r.quantity),
+            pkr(r.cost),
+            pkr(r.revenue),
+            pkr(r.revenue - r.cost),
+            `${sold?.totalRevenue ? ((r.revenue / sold.totalRevenue) * 100).toFixed(0) : 0}%`,
+          ]),
+          foot: ["", "Total", "", "", num(soldQty), pkr(sold?.totalCost), pkr(sold?.totalRevenue), pkr((sold?.totalRevenue || 0) - (sold?.totalCost || 0)), ""],
+        },
+        {
+          title: "Inventory Added",
+          columns: [
+            { header: "#", align: "center" },
+            { header: "Product" },
+            { header: "Batch" },
+            { header: "Supplier" },
+            { header: "Packs", align: "right" },
+            { header: "Unit Cost", align: "right" },
+            { header: "Total Cost", align: "right" },
+            { header: "Retail Value", align: "right" },
+            { header: "Share", align: "right" },
+          ],
+          rows: addedRows.map((r, i) => [
+            i + 1,
+            r.product,
+            r.batchNumber,
+            r.distributor || "-",
+            num(r.quantity),
+            pkr(r.purchasePrice),
+            pkr(r.cost),
+            pkr(r.retailValue),
+            `${added?.totalCost ? ((r.cost / added.totalCost) * 100).toFixed(0) : 0}%`,
+          ]),
+          foot: ["", "Total", "", "", num(addedQty), "", pkr(added?.totalCost), pkr(added?.totalRetailValue), ""],
+        },
+      ],
+    };
+    exportReportToPdf(model, `daily-summary-${toYMD(date)}.pdf`);
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Date navigation */}
+      <div className="bg-white dark:bg-gray-800 shadow rounded-lg p-3 flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2">
+          <Button icon="pi pi-chevron-left" rounded outlined size="small" aria-label="Previous day" tooltip="Previous day" tooltipOptions={{ position: "bottom" }} onClick={() => shift(-1)} />
+          <Calendar
+            value={date}
+            onChange={(e) => e.value && setDate(e.value)}
+            maxDate={new Date()}
+            dateFormat="dd M yy"
+            showIcon
+            inputClassName="text-center font-semibold"
+          />
+          <Button icon="pi pi-chevron-right" rounded outlined size="small" aria-label="Next day" tooltip="Next day" tooltipOptions={{ position: "bottom" }} disabled={isToday} onClick={() => shift(1)} />
+        </div>
+        <div className="flex flex-col leading-tight">
+          <span className="font-semibold text-gray-800 dark:text-gray-100">
+            {isToday ? "Today" : date.toLocaleDateString("en-GB", { weekday: "long" })}
+          </span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            {date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
+            {loading && " · loading…"}
+          </span>
+        </div>
+        <Button
+          label="Download PDF"
+          icon="pi pi-file-pdf"
+          size="small"
+          severity="danger"
+          className="md:ml-auto"
+          disabled={!data || loading}
+          onClick={onDownloadPdf}
+        />
+        {!isToday && <Button label="Back to Today" icon="pi pi-calendar" size="small" text onClick={() => setDate(startOfToday())} />}
+      </div>
+
+      {/* KPI cards: the last two open the detail panel below */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <StatCard
+          icon="pi-shopping-cart"
+          tone="blue"
+          label="Sale of the Day"
+          value={currency(data?.sales?.netSales)}
+          sub={`${data?.sales?.transactions ?? 0} sales · refunds ${currency(data?.sales?.refunds)}`}
+        />
+        <StatCard
+          icon={profit < 0 ? "pi-arrow-down-right" : "pi-arrow-up-right"}
+          tone={profit < 0 ? "red" : "green"}
+          label="Profit of the Day"
+          value={currency(profit)}
+          valueClass={profit < 0 ? "!text-red-600" : "!text-green-600"}
+          sub={`Gross ${currency(data?.profit?.grossProfit)} − expenses ${currency(data?.profit?.expenses)}`}
+        />
+        <StatCard
+          icon="pi-box"
+          tone="orange"
+          label="Inventory Sold"
+          value={currency(sold?.totalRevenue)}
+          sub={`${sold?.items ?? 0} items · cost ${currency(sold?.totalCost)}`}
+          active={view === "sold"}
+          hint="Click for details"
+          onClick={() => setView("sold")}
+        />
+        <StatCard
+          icon="pi-download"
+          tone="purple"
+          label="Inventory Added"
+          value={currency(added?.totalCost)}
+          sub={`${added?.items ?? 0} batches · retail ${currency(added?.totalRetailValue)}`}
+          active={view === "added"}
+          hint="Click for details"
+          onClick={() => setView("added")}
+        />
+      </div>
+
+      {/* Detail panel */}
+      <div className="bg-white dark:bg-gray-800 shadow rounded-lg p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h5 className="text-lg font-semibold">
+            {view === "sold" ? "Inventory Sold — what left the shelf" : "Inventory Added — new stock received"}
+          </h5>
+          <div className="inline-flex rounded-md overflow-hidden border border-gray-300 dark:border-gray-600">
+            {[
+              ["sold", "Sold", "pi-box"],
+              ["added", "Added", "pi-download"],
+            ].map(([key, label, icon]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setView(key)}
+                className={`px-3 py-1.5 text-sm flex items-center gap-2 ${
+                  view === key ? "bg-blue-600 text-white" : "bg-transparent text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"
+                }`}
+              >
+                <i className={`pi ${icon}`} /> {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {view === "sold" ? (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+              <Mini label="Items sold" value={sold?.items ?? 0} />
+              <Mini label="Quantity" value={soldQty} />
+              <Mini label="Sales amount" value={currency(sold?.totalRevenue)} />
+              <Mini label="Profit margin" value={`${soldMargin.toFixed(1)}%`} />
+            </div>
+            <DataTable
+              value={sold?.rows || []}
+              size="small"
+              stripedRows
+              paginator
+              rows={10}
+              rowsPerPageOptions={[10, 25, 50]}
+              loading={loading}
+              emptyMessage="Nothing was sold on this day"
+              sortField="revenue"
+              sortOrder={-1}
+            >
+              <Column header="#" body={(_, o) => o.rowIndex + 1} style={{ width: "3rem" }} />
+              <Column field="product" header="Product" sortable bodyClassName="font-medium" />
+              <Column field="batchNumber" header="Batch" />
+              <Column field="unit" header="Sold as" body={(r) => <Tag value={r.unit} severity={r.unit === "Pack" ? "info" : "warning"} />} />
+              <Column field="quantity" header="Qty" sortable />
+              <Column field="cost" header="Cost" sortable body={(r) => currency(r.cost)} />
+              <Column field="revenue" header="Sale Amount" sortable bodyClassName="font-semibold" body={(r) => currency(r.revenue)} />
+              <Column
+                header="Profit"
+                body={(r) => {
+                  const p = r.revenue - r.cost;
+                  return <span className={p < 0 ? "text-red-600" : p > 0 ? "text-green-600" : ""}>{currency(p)}</span>;
+                }}
+              />
+              <Column
+                header="Share of sales"
+                body={(r) => <ShareBar pct={sold?.totalRevenue ? (r.revenue / sold.totalRevenue) * 100 : 0} color="bg-orange-500" />}
+              />
+            </DataTable>
+          </>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+              <Mini label="Batches added" value={added?.items ?? 0} />
+              <Mini label="Packs received" value={addedQty} />
+              <Mini label="Total cost" value={currency(added?.totalCost)} />
+              <Mini label="Expected margin" value={`${addedMargin.toFixed(1)}%`} />
+            </div>
+            <DataTable
+              value={added?.rows || []}
+              size="small"
+              stripedRows
+              paginator
+              rows={10}
+              rowsPerPageOptions={[10, 25, 50]}
+              loading={loading}
+              emptyMessage="No stock was added on this day"
+              sortField="cost"
+              sortOrder={-1}
+            >
+              <Column header="#" body={(_, o) => o.rowIndex + 1} style={{ width: "3rem" }} />
+              <Column field="product" header="Product" sortable bodyClassName="font-medium" />
+              <Column field="batchNumber" header="Batch" />
+              <Column field="distributor" header="Supplier" body={(r) => r.distributor || "—"} />
+              <Column field="quantity" header="Packs" sortable />
+              <Column field="purchasePrice" header="Unit Cost" body={(r) => currency(r.purchasePrice)} />
+              <Column field="cost" header="Total Cost" sortable bodyClassName="font-semibold" body={(r) => currency(r.cost)} />
+              <Column field="retailValue" header="Retail Value" body={(r) => currency(r.retailValue)} />
+              <Column
+                header="Share of purchase"
+                body={(r) => <ShareBar pct={added?.totalCost ? (r.cost / added.totalCost) * 100 : 0} color="bg-purple-500" />}
+              />
+            </DataTable>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

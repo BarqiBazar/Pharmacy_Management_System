@@ -30,6 +30,7 @@ export const ProductForm = ({
     packing: initialData?.packing || null,
     doses: initialData?.doses || "",
     shelfNumber: initialData?.shelfNumber || "",
+    barcode: initialData?.barcode || "",
     uses: initialData?.uses || "",
     sideEffects: initialData?.sideEffects || "",
   });
@@ -196,6 +197,7 @@ export const ProductForm = ({
       packing: null,
       doses: "",
       shelfNumber: "",
+      barcode: "",
       uses: "",
       sideEffects: "",
     });
@@ -343,6 +345,26 @@ export const ProductForm = ({
               value={formData.shelfNumber}
               onChange={(e) => handleInputChange(e, "shelfNumber")}
               required
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center mb-3 gap-4">
+          <div className="w-full">
+            <label htmlFor="barcode" className="block text-900 font-medium mb-2">
+              Barcode / QR Code
+            </label>
+            <InputText
+              id="barcode"
+              type="text"
+              placeholder="Click here and scan the product"
+              className="w-full p-inputtext-sm"
+              value={formData.barcode}
+              onChange={(e) => handleInputChange(e, "barcode")}
+              // scanners send Enter after the code; don't let that submit the form
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.preventDefault();
+              }}
             />
           </div>
         </div>

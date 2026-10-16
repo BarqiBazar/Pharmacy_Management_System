@@ -213,6 +213,12 @@ function Pos() {
         return;
       }
 
+      // Ignore every other non-character key (F1-F12, Tab, Backspace, ...). Some scanners emit
+      // an F-key mid-scan; appending its name (e.g. "F8") corrupted the scanned code.
+      if (key !== "Enter" && key.length > 1) {
+        return;
+      }
+
       if (!typingTimerRef.current) {
         barcodeBufferRef.current = "";
       }
@@ -948,7 +954,7 @@ function Pos() {
         {/* Drag divider — resize the sale panel */}
         <div
           onMouseDown={startResize}
-          className="w-2 flex-shrink-0 cursor-col-resize flex items-center justify-center hover:bg-blue-100 rounded transition-colors"
+          className="w-2 flex-shrink-0 cursor-col-resize flex items-center justify-center hover:bg-blue-100 dark:hover:bg-blue-900/40 rounded transition-colors"
           title="Drag to resize the sale panel"
         >
           <div className="w-1 h-12 bg-gray-300 rounded-full" />

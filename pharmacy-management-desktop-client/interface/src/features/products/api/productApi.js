@@ -15,6 +15,7 @@ export const productApi = {
             packing,
             doses,
             shelfNumber,
+            barcode,
             uses,
             sideEffects,
         } = formData;
@@ -26,6 +27,7 @@ export const productApi = {
             packing,
             doses,
             shelfNumber,
+            barcode,
             uses,
             sideEffects,
         };
@@ -43,6 +45,7 @@ export const productApi = {
             packing,
             doses,
             shelfNumber,
+            barcode,
             uses,
             sideEffects,
         } = formData;
@@ -54,6 +57,7 @@ export const productApi = {
             packing,
             doses,
             shelfNumber,
+            barcode,
             uses,
             sideEffects,
         };

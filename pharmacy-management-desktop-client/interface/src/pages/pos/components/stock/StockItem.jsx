@@ -3,7 +3,7 @@ import { Tag } from "primereact/tag";
 const StockItem = ({ stock, index, addToCart }) => {
   return (
     <div
-      className="border p-3 rounded cursor-pointer hover:bg-green-50 hover:border-green-400 transition duration-200 hover:-translate-y-1 hover:shadow-md active:-translate-y-0 active:shadow-none"
+      className="border p-3 rounded cursor-pointer hover:bg-green-50 hover:border-green-400 dark:hover:bg-green-900/40 dark:hover:border-green-500 transition duration-200 hover:-translate-y-1 hover:shadow-md active:-translate-y-0 active:shadow-none"
       key={index}
       onClick={() => addToCart(stock)}
     >

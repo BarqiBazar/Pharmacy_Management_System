@@ -95,7 +95,7 @@ const ProcessPaymentDialog = ({
             </thead>
             <tbody>
               {procedures.map((procedure, index) => (
-                <tr key={procedure.id} className="hover:bg-gray-50">
+                <tr key={procedure.id} className="hover:bg-gray-50 dark:hover:bg-gray-800">
                   <td className="p-2 border ">{index + 1}</td>
                   <td className="p-2 border ">
                     {procedure.name}
