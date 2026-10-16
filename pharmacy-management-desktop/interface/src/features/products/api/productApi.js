@@ -18,6 +18,7 @@ export const productApi = {
             strength,
             dosageForm,
             scheduleFlag,
+            barcode,
             uses,
             sideEffects,
         } = formData;
@@ -32,6 +33,7 @@ export const productApi = {
             strength,
             dosageForm,
             scheduleFlag,
+            barcode,
             uses,
             sideEffects,
         };
@@ -52,6 +54,7 @@ export const productApi = {
             strength,
             dosageForm,
             scheduleFlag,
+            barcode,
             uses,
             sideEffects,
         } = formData;
@@ -66,6 +69,7 @@ export const productApi = {
             strength,
             dosageForm,
             scheduleFlag,
+            barcode,
             uses,
             sideEffects,
         };

@@ -199,7 +199,8 @@ const getStock = async (req, res) => {
     const sortOrder = req.query.sortOrder === "1" ? 1 : -1;
     const filter = req.query.filter?.toLowerCase() || "";
     const category = req.query.category?.toLowerCase() || "*";
-    const barcode = req.query.barcode?.trim()?.substring(0, 24)?.toLowerCase() || "";
+    // Keep the full scanned value: GS1/QR payloads are longer than 24 chars and truncating broke matching
+    const barcode = req.query.barcode?.trim()?.toLowerCase() || "";
 
     // 3. Fetch all stock docs for this user/admin
     const result = await dbStock.query("stock/byAdminOrStaff", {
@@ -229,13 +230,34 @@ const getStock = async (req, res) => {
     // 6. Barcode/QR code filter (for scanning)
     if (barcode) {
       const normalizedBarcode = barcode.trim();
-      const exactMatch = stock.filter(
-        item =>
-          item.barcode?.trim()?.toLowerCase() === normalizedBarcode ||
-          item.qrCode?.trim()?.toLowerCase() === normalizedBarcode
+      const norm = (v) => v?.toString().trim().toLowerCase() || "";
+
+      // Barcodes saved on the product itself (Create/Edit Product form)
+      const productRows = await dbProducts.query("products/byAdminOrStaff", {
+        key: key,
+        include_docs: true,
+      });
+      const productBarcodes = new Map(
+        productRows.rows
+          .map((r) => r.doc)
+          .filter((d) => norm(d.barcode))
+          .map((d) => [d._id, norm(d.barcode)])
       );
-      if (exactMatch.length > 0) {
-        stock = exactMatch;
+      const codesOf = (item) =>
+        [norm(item.barcode), norm(item.qrCode), norm(item.product?.barcode), productBarcodes.get(item.product?._id)].filter(Boolean);
+
+      // 1) exact match on batch barcode / QR or product barcode
+      let match = stock.filter((item) => codesOf(item).includes(normalizedBarcode));
+      // 2) scanned payload (e.g. GS1/QR text) that contains a saved code, or the reverse
+      if (match.length === 0) {
+        match = stock.filter((item) =>
+          codesOf(item).some(
+            (c) => c.length >= 6 && (normalizedBarcode.includes(c) || c.includes(normalizedBarcode))
+          )
+        );
+      }
+      if (match.length > 0) {
+        stock = match;
       } else {
         return res.status(404).json({ message: "No match found for the scanned barcode." });
       }

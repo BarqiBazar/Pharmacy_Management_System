@@ -67,6 +67,11 @@ const authenticateToken = async (req, res, next) => {
       return res.status(403).json({ message: "Forbidden access" });
     }
 
+    // Expired/stale/forged token: report 401 so the client re-authenticates
+    if (error.response?.status === 401 || error instanceof jwt.JsonWebTokenError) {
+      return res.status(401).json({ message: "Invalid token" });
+    }
+
     return res.status(500).json({ message: "Internal Server Error" });
   }
 };

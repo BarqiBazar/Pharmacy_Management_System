@@ -12,6 +12,7 @@ const router = express.Router();
 const {
     salesReport,
     dailyInventoryLedger,
+    dailySummary,
 } = require("../controllers/reports.controller");
 
 /**
@@ -33,5 +34,12 @@ router.get("/reports/sales/summary", salesReport);
  *   GET /reports/inventory/daily-ledger?startDate=2025-09-01&endDate=2025-09-30&distributor=123&category=abc
  */
 router.get("/reports/inventory/daily-ledger", dailyInventoryLedger);
+
+/**
+ * @route GET /reports/daily-summary
+ * @query date (YYYY-MM-DD, defaults to today)
+ * @access Private
+ */
+router.get("/reports/daily-summary", dailySummary);
 
 module.exports = router;

@@ -44,6 +44,7 @@ const createProduct = async (req, res) => {
       strength: req.body.strength ?? "",          // pharmacy: e.g. "500mg"
       dosageForm: req.body.dosageForm ?? "",      // pharmacy: tablet/syrup/injection...
       scheduleFlag: req.body.scheduleFlag ?? false, // pharmacy: prescription-required
+      barcode: (req.body.barcode ?? "").toString().trim(), // scanned barcode / QR value (optional)
       uses: req.body.uses ?? "",
       sideEffects: req.body.sideEffects ?? "",
       createdBy: req.user._id,
@@ -502,6 +503,7 @@ const editProduct = async (req, res) => {
       strength: req.body.strength ?? existing.strength ?? "",
       dosageForm: req.body.dosageForm ?? existing.dosageForm ?? "",
       scheduleFlag: req.body.scheduleFlag ?? existing.scheduleFlag ?? false,
+      barcode: req.body.barcode !== undefined ? req.body.barcode.toString().trim() : existing.barcode ?? "",
       uses: req.body.uses ?? existing.uses,
       sideEffects: req.body.sideEffects ?? existing.sideEffects,
       updatedAt: new Date().toISOString(),

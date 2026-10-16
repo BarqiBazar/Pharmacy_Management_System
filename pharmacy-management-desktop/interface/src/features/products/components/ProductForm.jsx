@@ -40,6 +40,7 @@ export const ProductForm = ({
     strength: initialData?.strength || "",
     dosageForm: initialData?.dosageForm || "",
     scheduleFlag: initialData?.scheduleFlag || false,
+    barcode: initialData?.barcode || "",
     uses: initialData?.uses || "",
     sideEffects: initialData?.sideEffects || "",
   });
@@ -209,6 +210,7 @@ export const ProductForm = ({
       strength: "",
       dosageForm: "",
       scheduleFlag: false,
+      barcode: "",
       uses: "",
       sideEffects: "",
     });
@@ -387,6 +389,24 @@ export const ProductForm = ({
               placeholder="Select form"
               className="w-full p-inputtext-sm"
               showClear
+            />
+          </div>
+
+          <div className="w-full">
+            <label htmlFor="barcode" className="block text-900 font-medium mb-2">
+              Barcode / QR Code
+            </label>
+            <InputText
+              id="barcode"
+              type="text"
+              placeholder="Click here and scan the product"
+              className="w-full p-inputtext-sm"
+              value={formData.barcode}
+              onChange={(e) => handleInputChange(e, "barcode")}
+              // scanners send Enter after the code; don't let that submit the form
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.preventDefault();
+              }}
             />
           </div>
 

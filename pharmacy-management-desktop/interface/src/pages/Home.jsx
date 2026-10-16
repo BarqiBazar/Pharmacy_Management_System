@@ -5,6 +5,9 @@ import { Column } from "primereact/column";
 import { Tag } from "primereact/tag";
 import { Calendar } from "primereact/calendar";
 import { InputNumber } from "primereact/inputnumber";
+import { TabView, TabPanel } from "primereact/tabview";
+
+import DailySummary from "../features/reports/dailySummary/DailySummary";
 
 import { useTransaction } from "../features/transaction/hooks/useTransaction";
 import { useStock } from "../features/stock/hooks/useStock";
@@ -270,11 +273,16 @@ export default function Home() {
   const stockAboutToExpireHeader = renderStockAboutToExpireHeader();
 
   return (
+    <TabView className="home-tabs">
+      <TabPanel header="Daily Summary" leftIcon="pi pi-calendar mr-2" headerClassName="font-semibold">
+        <DailySummary />
+      </TabPanel>
+      <TabPanel header="Overview" leftIcon="pi pi-chart-bar mr-2" headerClassName="font-semibold">
     <>
       {/* Header Section */}
-      <div className="mt-4 flex flex-col sm:flex-row gap-4 card items-center justify-start w-full">
+      <div className="mb-4 flex flex-col sm:flex-row gap-4 bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-3 items-end justify-start w-full">
         <div className="flex flex-col w-full sm:max-w-xs">
-          <label htmlFor="range">Select Range</label>
+          <label htmlFor="range" className="text-sm font-medium text-gray-600 dark:text-gray-300 mb-1"><i className="pi pi-calendar mr-2" />Report period</label>
           <Calendar
             selectionMode="range"
             value={dateRange}
@@ -287,77 +295,78 @@ export default function Home() {
 
       {/* KPI Cards */}
       <>
+        <h4 className="text-base font-semibold text-gray-700 dark:text-gray-200 mb-2">Sales &amp; Profit</h4>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
           {/* Total Sales */}
-          <div className="bg-white shadow rounded-lg p-4">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4">
             <div className="flex justify-between items-center">
               <div>
-                <p className="text-gray-500 text-sm">Total Sales</p>
-                <p className="text-xl font-bold text-gray-800">
+                <p className="text-gray-500 dark:text-gray-400 text-sm">Total Sales</p>
+                <p className="text-xl font-bold text-gray-800 dark:text-gray-100">
                   {statistics ? currency(statistics.totalSales) : "Loading..."}
                 </p>
               </div>
-              <div className="bg-blue-100 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
+              <div className="bg-blue-100 dark:bg-blue-900/40 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
                 <i className="pi pi-shopping-cart text-blue-500 text-xl" />
               </div>
             </div>
           </div>
 
           {/* Net Sales (after refunds) */}
-          <div className="bg-white shadow rounded-lg p-4">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4">
             <div className="flex justify-between items-center">
               <div>
-                <p className="text-gray-500 text-sm">Net Sales</p>
-                <p className="text-xl font-bold text-gray-800">
+                <p className="text-gray-500 dark:text-gray-400 text-sm">Net Sales</p>
+                <p className="text-xl font-bold text-gray-800 dark:text-gray-100">
                   {statistics ? currency(statistics.netSales) : "Loading..."}
                 </p>
               </div>
-              <div className="bg-violet-100 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
+              <div className="bg-violet-100 dark:bg-violet-900/40 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
                 <i className="pi pi-chart-bar text-violet-500 text-xl" />
               </div>
             </div>
           </div>
 
           {/* Total Profit (already net of refunds in stats) */}
-          <div className="bg-white shadow rounded-lg p-4">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4">
             <div className="flex justify-between items-center">
               <div>
-                <p className="text-gray-500 text-sm">Total Profit</p>
-                <p className="text-xl font-bold text-gray-800">
+                <p className="text-gray-500 dark:text-gray-400 text-sm">Total Profit</p>
+                <p className="text-xl font-bold text-gray-800 dark:text-gray-100">
                   {statistics ? currency(statistics.totalProfit) : "Loading..."}
                 </p>
               </div>
-              <div className="bg-orange-100 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
+              <div className="bg-orange-100 dark:bg-orange-900/40 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
                 <i className="pi pi-chart-line text-orange-500 text-xl" />
               </div>
             </div>
           </div>
 
           {/* Net Profit */}
-          <div className="bg-white shadow rounded-lg p-4">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4">
             <div className="flex justify-between items-center">
               <div>
-                <p className="text-gray-500 text-sm">Net Profit</p>
+                <p className="text-gray-500 dark:text-gray-400 text-sm">Net Profit</p>
                 <p className={`text-xl font-bold ${statistics?.netProfit >= 0 ? "text-green-600" : "text-red-600"}`}>
                   {statistics ? currency(statistics.netProfit) : "Loading..."}
                 </p>
               </div>
-              <div className="bg-green-100 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
+              <div className="bg-green-100 dark:bg-green-900/40 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
                 <i className="pi pi-dollar text-green-500 text-xl" />
               </div>
             </div>
           </div>
 
           {/* Total Expenses */}
-          <div className="bg-white shadow rounded-lg p-4">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4">
             <div className="flex justify-between items-center">
               <div>
-                <p className="text-gray-500 text-sm">Total Expenses</p>
-                <p className="text-xl font-bold text-gray-800">
+                <p className="text-gray-500 dark:text-gray-400 text-sm">Total Expenses</p>
+                <p className="text-xl font-bold text-gray-800 dark:text-gray-100">
                   {statistics ? currency(statistics.totalExpenses) : "Loading..."}
                 </p>
               </div>
-              <div className="bg-red-100 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
+              <div className="bg-red-100 dark:bg-red-900/40 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
                 <i className="pi pi-wallet text-red-500 text-xl" />
               </div>
             </div>
@@ -365,62 +374,63 @@ export default function Home() {
         </div>
 
         {/* Refund-aware KPI Row */}
-        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        <h4 className="text-base font-semibold text-gray-700 dark:text-gray-200 mt-6 mb-2">Refunds &amp; Transactions</h4>
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {/* Refunds Returned */}
-          <div className="bg-white shadow rounded-lg p-4">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4">
             <div className="flex justify-between items-center">
               <div>
-                <p className="text-gray-500 text-sm">Refunds Returned</p>
-                <p className="text-xl font-bold text-gray-800">
+                <p className="text-gray-500 dark:text-gray-400 text-sm">Refunds Returned</p>
+                <p className="text-xl font-bold text-gray-800 dark:text-gray-100">
                   {statistics ? currency(statistics.totalRefundsAmount) : "Loading..."}
                 </p>
               </div>
-              <div className="bg-rose-100 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
+              <div className="bg-rose-100 dark:bg-rose-900/40 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
                 <i className="pi pi-replay text-rose-500 text-xl" />
               </div>
             </div>
           </div>
 
           {/* Refunded Cost */}
-          <div className="bg-white shadow rounded-lg p-4">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4">
             <div className="flex justify-between items-center">
               <div>
-                <p className="text-gray-500 text-sm">Refunded Cost</p>
-                <p className="text-xl font-bold text-gray-800">
+                <p className="text-gray-500 dark:text-gray-400 text-sm">Refunded Cost</p>
+                <p className="text-xl font-bold text-gray-800 dark:text-gray-100">
                   {statistics ? currency(statistics.totalRefundsCost) : "Loading..."}
                 </p>
               </div>
-              <div className="bg-amber-100 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
+              <div className="bg-amber-100 dark:bg-amber-900/40 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
                 <i className="pi pi-box text-amber-500 text-xl" />
               </div>
             </div>
           </div>
 
           {/* Profit Impact (↓) */}
-          <div className="bg-white shadow rounded-lg p-4">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4">
             <div className="flex justify-between items-center">
               <div>
-                <p className="text-gray-500 text-sm">Profit Impact (Refunds)</p>
-                <p className="text-xl font-bold text-gray-800">
+                <p className="text-gray-500 dark:text-gray-400 text-sm">Profit Impact (Refunds)</p>
+                <p className="text-xl font-bold text-gray-800 dark:text-gray-100">
                   {statistics ? `− ${currency(statistics.totalRefundsProfitAdjustment)}` : "Loading..."}
                 </p>
               </div>
-              <div className="bg-gray-100 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
+              <div className="bg-gray-100 dark:bg-gray-700 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
                 <i className="pi pi-arrow-down-left text-gray-600 text-xl" />
               </div>
             </div>
           </div>
 
           {/* Transactions */}
-          <div className="bg-white shadow rounded-lg p-4">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4">
             <div className="flex justify-between items-center">
               <div>
-                <p className="text-gray-500 text-sm">Transactions</p>
-                <p className="text-xl font-bold text-gray-800">
+                <p className="text-gray-500 dark:text-gray-400 text-sm">Transactions</p>
+                <p className="text-xl font-bold text-gray-800 dark:text-gray-100">
                   {statistics ? statistics.numberOfTransactions : "Loading..."}
                 </p>
               </div>
-              <div className="bg-cyan-100 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
+              <div className="bg-cyan-100 dark:bg-cyan-900/40 rounded flex items-center justify-center" style={{ width: "2.5rem", height: "2.5rem" }}>
                 <i className="pi pi-inbox text-cyan-500 text-xl" />
               </div>
             </div>
@@ -428,9 +438,10 @@ export default function Home() {
         </div>
 
         {/* Tables and Charts */}
-        <div className="mt-4 grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <h4 className="text-base font-semibold text-gray-700 dark:text-gray-200 mt-6 mb-2">Products, Trends &amp; Stock Alerts</h4>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* Best-Selling Products */}
-          <div className="bg-white shadow rounded-lg p-4 h-fit">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 h-fit">
             <DataTable
               value={statistics ? statistics.bestSellingProducts : []}
               rows={5}
@@ -450,13 +461,13 @@ export default function Home() {
           </div>
 
           {/* Sales Overview Chart */}
-          <div className="bg-white shadow rounded-lg p-4 col-span-1 lg:col-span-2 h-fit">
-            <h5 className="text-lg font-semibold text-gray-800 mb-4">Sales Overview</h5>
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 lg:col-span-2 h-fit">
+            <h5 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-4">Sales Overview</h5>
             <Chart type="line" data={lineData} options={lineOptions} height="400px" />
           </div>
 
           {/* Stock About to Expire */}
-          <div className="bg-white shadow rounded-lg p-4 col-span-1 h-fit">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-fit">
             <DataTable
               value={stockAboutToExpire || []}
               lazy
@@ -500,7 +511,7 @@ export default function Home() {
           </div>
 
           {/* Popular Procedures */}
-          {/* <div className="bg-white shadow rounded-lg p-4 col-span-1 h-fit">
+          {/* <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-fit">
             <DataTable
               value={statistics ? statistics.popularProcedures : []}
               rows={5}
@@ -520,7 +531,7 @@ export default function Home() {
           </div> */}
 
           {/* Low Stock Products */}
-          <div className="bg-white shadow rounded-lg p-4 col-span-1 h-fit">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-fit">
             <DataTable
               value={stock || []}
               lazy
@@ -554,7 +565,7 @@ export default function Home() {
           </div>
 
           {/* Out of Stock Products */}
-          <div className="bg-white shadow rounded-lg p-4 col-span-1 h-fit">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-fit">
             <DataTable
               value={outOfStockProducts || []}
               lazy
@@ -584,5 +595,7 @@ export default function Home() {
         </div>
       </>
     </>
+      </TabPanel>
+    </TabView>
   );
 }

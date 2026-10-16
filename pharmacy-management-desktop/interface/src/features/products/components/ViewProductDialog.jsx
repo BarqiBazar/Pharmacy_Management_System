@@ -26,6 +26,10 @@ export const ViewProductDialog = ({ visible, product, onHide }) => {
             <td className="border py-4 px-2">{product?.category_name}</td>
           </tr>
           <tr className="">
+            <td className="border py-4 px-2 font-semibold">Barcode / QR</td>
+            <td className="border py-4 px-2">{product?.barcode || "-"}</td>
+          </tr>
+          <tr className="">
             <td className="border py-4 px-2 font-semibold">Manufacturer</td>
             <td className="border py-4 px-2">{product?.company}</td>
           </tr>
