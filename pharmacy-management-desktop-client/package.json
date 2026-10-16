@@ -1,6 +1,6 @@
 {
   "name": "pharmacy-management-system-client",
-  "version": "1.0.1",
+  "version": "3.0.0",
   "description": "Pharmacy POS counter client — thin UI that connects to the Pharmacy POS server over the LAN.",
   "main": "main.js",
   "scripts": {
