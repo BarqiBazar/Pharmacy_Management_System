@@ -203,7 +203,8 @@ const createStock = async (req, res) => {
         },
         product_name: product.name,
         distributor_name: distributor.title,
-        batch_number: stock.batchNumber
+        batch_number: stock.batchNumber,
+        ...(deficitPacks > 0 ? { presale_deducted: deficitPacks } : {})
       },
       (req.body.reason || `Initial stock creation for ${product.name}`) +
         (deficitPacks > 0 ? ` (${deficitPacks} pack(s) sold while out of stock were deducted)` : "") // reason
@@ -251,6 +252,19 @@ const getStock = async (req, res) => {
       include_docs: true,
     });
     let stock = result.rows.map((row) => row.doc);
+
+    // 3b. Point of sale list (?pos=1): a product with no stock must stay visible so it can still be
+    // pre-sold. Show its newest empty batch, but hide empty batches of products that have stock elsewhere.
+    if (req.query.pos === "1" && !barcode) {
+      const stocked = new Set(stock.filter((d) => Number(d.totalStock) > 0).map((d) => d.product_id));
+      const newestEmpty = new Map();
+      for (const d of stock) {
+        if (Number(d.totalStock) > 0 || stocked.has(d.product_id)) continue;
+        const cur = newestEmpty.get(d.product_id);
+        if (!cur || String(d.createdAt || "") > String(cur.createdAt || "")) newestEmpty.set(d.product_id, d);
+      }
+      stock = stock.filter((d) => Number(d.totalStock) > 0 || newestEmpty.get(d.product_id)?._id === d._id);
+    }
 
     // 4. Filtering (search box)
     if (filter) {
@@ -454,11 +468,32 @@ const updateStock = async (req, res) => {
       _rev: originalStock._rev,
     };
 
+    // Restock of a pre-sold batch: when the batch is negative (packs sold without stock) and a new
+    // quantity is entered, that quantity is incoming stock - the pre-sold packs are deducted from it.
+    const owedPacks = Number(originalStock.totalStock) < 0 ? Math.abs(Number(originalStock.totalStock)) : 0;
+    const enteredTotal = req.body.totalStock;
+    let presaleDeducted = 0;
+    if (
+      owedPacks > 0 &&
+      enteredTotal !== undefined &&
+      enteredTotal !== null &&
+      Number(enteredTotal) >= 0 &&
+      Number(enteredTotal) !== Number(originalStock.totalStock)
+    ) {
+      presaleDeducted = owedPacks;
+      updatedStock.totalStock = Math.round((Number(enteredTotal) - owedPacks) * 100) / 100;
+      updatedStock.totalPacking = product?.packing
+        ? Math.round(Number(product.packing) * updatedStock.totalStock)
+        : originalStock.totalPacking;
+      updatedStock.currentStock = updatedStock.totalStock;
+    }
+
     updatedStock.status =
       updatedStock.totalStock > 0 ? "ACTIVE" : "OUT_OF_STOCK";
 
     // ✅ CALCULATE CHANGES FOR HISTORY TRACKING
     const changes = getStockChanges(previousStockState, updatedStock);
+    if (presaleDeducted > 0) changes.presale_deducted = presaleDeducted;
 
     // Determine update reason/action type based on what changed
     let actionType = 'UPDATE';
@@ -466,6 +501,9 @@ const updateStock = async (req, res) => {
 
     if (changes.totalStock || changes.currentStock || changes.regularStock || changes.bonusStock) {
       actionType = 'STOCK_ADJUSTMENT';
+      if (!reason && presaleDeducted > 0) {
+        reason = `Restock: ${presaleDeducted} pre-sold pack(s) deducted`;
+      }
       if (!reason) {
         const oldTotal = previousStockState.totalStock || 0;
         const newTotal = updatedStock.totalStock || 0;
@@ -648,7 +686,10 @@ const bulkStock = async (req, res) => {
           {
             ...changes,
             adjustment_type: adjustmentType,
-            adjustment_amount: newStock
+            adjustment_amount: newStock,
+            ...(adjustmentType === 'ADD' && (originalStock.totalStock || 0) < 0
+              ? { presale_deducted: Math.min(Math.abs(originalStock.totalStock), newStock) }
+              : {})
           },
           `${reason} - ${adjustmentType}: ${newStock}`
         );

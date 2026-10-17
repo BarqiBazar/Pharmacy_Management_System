@@ -52,10 +52,10 @@ export const useStock = () => {
     /**
      * Get all stock
      */
-    const getAllStock = async (page = 0, rows = 10, sortField = "product.name", sortOrder = 1, filter = "", category = "*", barcode = "") => {
+    const getAllStock = async (page = 0, rows = 10, sortField = "product.name", sortOrder = 1, filter = "", category = "*", barcode = "", pos = false) => {
         try {
             setIsLoading(true);
-            const response = await stockApi.getAll(page, rows, sortField, sortOrder, filter, category, barcode);
+            const response = await stockApi.getAll(page, rows, sortField, sortOrder, filter, category, barcode, pos);
             return response;
         } finally {
             setIsLoading(false);

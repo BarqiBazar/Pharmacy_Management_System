@@ -19,6 +19,7 @@ import { OverlayPanel } from "primereact/overlaypanel";
 
 import { useStockHistory } from "../hooks/useStock";
 import { GlobalToastContext } from "@/providers/GlobalToastProvider";
+import { stockActionLabel } from "@/utils/stockHistoryLabel";
 import { StockHistoryDashboard } from "./StockHistoryDashboard";
 
 export const StockHistory = ({ visible, onHide, stockId, stockData }) => {
@@ -195,7 +196,7 @@ export const StockHistory = ({ visible, onHide, stockId, stockData }) => {
 
     const actionBodyTemplate = (rowData) => (
         <Tag
-            value={rowData.action}
+            value={stockActionLabel(rowData)}
             severity={getActionSeverity(rowData.action)}
             icon={`pi ${getActionIcon(rowData.action)}`}
         />

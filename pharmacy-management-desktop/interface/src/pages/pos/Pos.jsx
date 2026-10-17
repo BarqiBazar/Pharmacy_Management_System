@@ -117,6 +117,7 @@ function Pos() {
     barcode = ""
   ) => {
     try {
+      // pos=true: the server keeps zero-stock products in this list so they can be pre-sold
       const response = await getAllStock(
         page,
         rowsPerPage,
@@ -124,15 +125,11 @@ function Pos() {
         sortOrder,
         filter,
         category,
-        barcode
+        barcode,
+        true
       );
 
-      // Hide empty batches in the default list, but show them when searching or scanning so an
-      // out-of-stock product can still be sold (recorded now, settled on the next restock).
-      const showEmpty = Boolean(filter) || Boolean(barcode);
-      const filteredStock = (response?.stock || []).filter(
-        (item) => item.totalStock > 0 || showEmpty
-      );
+      const filteredStock = response?.stock || [];
 
       setStock(filteredStock);
       setStockCount(filteredStock.length); // Adjust stockCount to reflect the filtered items
@@ -554,8 +551,8 @@ function Pos() {
       if (outOfStock) {
         showGlobalToast({
           severity: "warn",
-          summary: "Out of stock - sold on order",
-          detail: `${stock?.product?.name} (Batch ${stock?.batchNumber}) has no stock. The sale is recorded and the packs will be deducted from the next restock.`,
+          summary: "Pre-sale: no stock",
+          detail: `${stock?.product?.name} (Batch ${stock?.batchNumber}) has no stock. This is a pre-sale: it is recorded and the packs are deducted from the next restock.`,
           life: 6000,
         });
       }

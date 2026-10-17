@@ -90,9 +90,9 @@ export const stockApi = {
         return response.data;
     },
 
-    getAll: async (page = 0, rows = 10, sortField, sortOrder, filter, category, barcode) => {
+    getAll: async (page = 0, rows = 10, sortField, sortOrder, filter, category, barcode, pos = false) => {
         const response = await apiClient.get(
-            `stock?page=${page}&rows=${rows}&sortField=${sortField}&sortOrder=${sortOrder}&filter=${filter}&category=${category}&barcode=${barcode}`
+            `stock?page=${page}&rows=${rows}&sortField=${sortField}&sortOrder=${sortOrder}&filter=${filter}&category=${category}&barcode=${barcode}${pos ? '&pos=1' : ''}`
         );
         return response.data;
     },

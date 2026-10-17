@@ -52,11 +52,11 @@ const classify = (item) => {
   switch (action) {
     case "CREATE":
       side = "in";
-      label = "Stock purchase";
+      label = Number(ch.presale_deducted) > 0 ? "Restock" : "Stock purchase";
       break;
     case "BULK_STOCK":
       side = delta !== null && delta < 0 ? "out" : "in";
-      label = side === "in" ? "Stock added" : "Stock removed";
+      label = side === "in" ? (Number(ch.presale_deducted) > 0 ? "Restock" : "Stock added") : "Stock removed";
       break;
     case "REFUND_IN":
       side = "in";
@@ -64,7 +64,7 @@ const classify = (item) => {
       break;
     case "SALE":
       side = "out";
-      label = "Sale";
+      label = after && Number(after.totalStock) < 0 ? (before && Number(before.totalStock) > 0 ? "Sale + pre-selling" : "Pre-selling (sold without stock)") : "Sale";
       break;
     case "DELETE":
       side = "out";
@@ -77,7 +77,13 @@ const classify = (item) => {
     case "STOCK_ADJUSTMENT":
       if (delta !== null && delta !== 0) {
         side = delta > 0 ? "in" : "out";
-        label = delta > 0 ? "Adjustment +" : "Adjustment −";
+        label = ch.settled_by_stock_id
+          ? "Pre-selling settled by restock"
+          : Number(ch.presale_deducted) > 0
+          ? "Restock"
+          : delta > 0
+          ? "Adjustment +"
+          : "Adjustment −";
       }
       break;
     default:

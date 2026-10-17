@@ -26,8 +26,8 @@ export const useStock = () => {
         finally { setIsLoading(false); }
     }, []);
 
-    const getAllStock = useCallback(async (page = 0, rows = 10, sortField = "product.name", sortOrder = 1, filter = "", category = "*", barcode = "") => {
-        try { setIsLoading(true); return await stockApi.getAll(page, rows, sortField, sortOrder, filter, category, barcode); }
+    const getAllStock = useCallback(async (page = 0, rows = 10, sortField = "product.name", sortOrder = 1, filter = "", category = "*", barcode = "", pos = false) => {
+        try { setIsLoading(true); return await stockApi.getAll(page, rows, sortField, sortOrder, filter, category, barcode, pos); }
         finally { setIsLoading(false); }
     }, []);
 

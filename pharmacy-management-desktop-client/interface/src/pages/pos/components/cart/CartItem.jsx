@@ -26,7 +26,7 @@ const CartItem = ({ item, updateCartLine, removeFromCart }) => {
           ? `${item.shelfNumber} | ${item.product_name}`
           : item?.name}
         {item?.backorder && (
-          <div className="text-xs font-semibold text-red-600">Out of stock - sold on order</div>
+          <div className="text-xs font-semibold text-red-600">Pre-sale (no stock)</div>
         )}
       </td>
 

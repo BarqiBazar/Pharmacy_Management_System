@@ -31,6 +31,13 @@ const StockItem = ({ stock, index, addToCart }) => {
             <strong>Shelf</strong> {stock?.product?.shelfNumber?.toUpperCase()}
           </div>
         </div>
+        {Number(stock?.totalStock) <= 0 && (
+          <div className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">
+            {Number(stock?.totalStock) < 0
+              ? `Pre-sold ${Math.abs(Number(stock.totalStock)).toFixed(2).replace(/\.00$/, "")} pack(s) - can still be sold`
+              : "No stock - pre-sale open"}
+          </div>
+        )}
         <div className="flex mt-3 items-center justify-between">
           <Tag
             className="text-xs font-normal"
