@@ -26,10 +26,10 @@ const GlobalToastProvider = ({ children }) => {
         await window.electronAPI?.deleteUserData?.();
       } catch { /* ignore */ }
       toastRef.current?.show({
-        severity: 'warn',
-        summary: 'Your session has ended',
-        detail: 'For your security you were signed out. Please log in again - your email and password are already filled in, just click Login.',
-        life: 12000,
+        severity: 'error',
+        summary: 'Session ended',
+        detail: 'Please log in again.',
+        life: 8000,
       });
       window.location.hash = role && role !== 'admin' ? '#/staff/login' : '#/admin/login';
     };
