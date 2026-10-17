@@ -185,8 +185,8 @@ const drawTable = (doc, table, startY) => {
     margin: { left: 40, right: 40 },
     tableWidth: "auto",
     styles: {
-      fontSize: 8,
-      cellPadding: 4,
+      fontSize: table.compact ? 9 : 8,
+      cellPadding: table.compact ? 3 : 4,
       overflow: "linebreak",
       lineColor: [226, 232, 240],
       lineWidth: 0.5,
@@ -207,7 +207,7 @@ const drawTable = (doc, table, startY) => {
     theme: "grid",
   });
 
-  return doc.lastAutoTable.finalY + 16;
+  return doc.lastAutoTable.finalY + (table.compact ? 12 : 16);
 };
 
 const drawFooter = (doc) => {

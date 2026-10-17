@@ -177,178 +177,107 @@ export default function DailySummary({ period = "daily" }) {
   const soldMargin = sold?.totalRevenue ? ((sold.totalRevenue - sold.totalCost) / sold.totalRevenue) * 100 : 0;
   const addedMargin = added?.totalRetailValue ? ((added.totalRetailValue - added.totalCost) / added.totalRetailValue) * 100 : 0;
 
+  // One-page, plain-language summary: how much stock we had, what we sold and restocked, what we have now.
   const onDownloadPdf = () => {
     if (!data) return;
-    const soldRows = sold?.rows || [];
-    const addedRows = added?.rows || [];
+    const f = data.stockFlow;
+    const TOP = 6;
+    const packsLabel = (v) => `${num(v)} pack${Number(v) === 1 ? "" : "s"}`;
+
+    // what we sold: one line per product (batches merged), packs + loose together
+    const soldMap = new Map();
+    for (const r of sold?.rows || []) {
+      const e = soldMap.get(r.product) || { product: r.product, packs: 0, loose: 0, amount: 0 };
+      if (r.unit === "Loose") e.loose += Number(r.quantity) || 0;
+      else e.packs += Number(r.quantity) || 0;
+      e.amount += Number(r.revenue) || 0;
+      soldMap.set(r.product, e);
+    }
+    const soldList = [...soldMap.values()].sort((a, b) => b.amount - a.amount);
+    const qtyOf = (e) => [e.packs > 0 ? packsLabel(e.packs) : "", e.loose > 0 ? `${num(e.loose)} loose` : ""].filter(Boolean).join(" + ") || "-";
+
+    // what we restocked: packs received per product (new batches and top-ups), valued at cost
+    const addMap = new Map();
+    for (const r of f?.rows || []) {
+      if (!(Number(r.added) > 0)) continue;
+      const e = addMap.get(r.product) || { product: r.product, packs: 0, cost: 0 };
+      e.packs += Number(r.added) || 0;
+      e.cost += (Number(r.added) || 0) * (Number(r.unitCost) || 0);
+      addMap.set(r.product, e);
+    }
+    const addList = [...addMap.values()].sort((a, b) => b.cost - a.cost);
+
+    const topRows = (list, mapRow, otherRow, empty) => {
+      if (!list.length) return [[empty, "", ""]];
+      const rows = list.slice(0, TOP).map(mapRow);
+      if (list.length > TOP) rows.push(otherRow(list.slice(TOP)));
+      return rows;
+    };
+
     const model = {
       store: storeFromSettings(settings),
-      title: `${cfg.label} Summary Report`,
-      meta: [
-        `Period: ${rangeText}`,
-        `Generated: ${new Date().toLocaleString()}`,
-      ],
+      title: `${cfg.label} Summary`,
+      meta: [`Period: ${rangeText}`, `Generated: ${new Date().toLocaleString()}`],
+      orientation: "portrait",
       kpis: [
         { label: salesLabel, value: pkr(data.sales?.netSales) },
         { label: profitLabel, value: pkr(data.profit?.netProfit) },
-        { label: "Inventory Sold", value: pkr(sold?.totalRevenue) },
-        { label: "Inventory Added", value: pkr(added?.totalCost) },
-        // stock position at a glance (second row, highlighted)
-        ...(data.stockFlow
+        { label: "Stock now (packs)", value: f ? num(f.closing.packs) : "-", accent: true },
+        { label: "Stock value now (at cost)", value: f ? pkr(f.closing.cost) : "-", accent: true },
+      ],
+      tables: [
+        ...(f
           ? [
-              { label: "Opening stock (packs)", value: num(data.stockFlow.opening.packs), accent: true },
-              { label: "Closing stock (end of period)", value: `${num(data.stockFlow.closing.packs)} packs`, accent: true },
-              { label: "Closing stock value (at cost)", value: pkr(data.stockFlow.closing.cost), accent: true },
-              { label: "Closing stock retail value", value: pkr(data.stockFlow.closing.retail), accent: true },
+              {
+                compact: true,
+                title: "1. Stock: what we had, what changed, what we have now",
+                columns: [{ header: "" }, { header: "Packs", align: "right" }, { header: "Amount (at cost)", align: "right" }],
+                rows: [
+                  ["Opening stock (at the start)", num(f.opening.packs), pkr(f.opening.cost)],
+                  ["+ Restocked (new stock added)", num(f.added.packs), pkr(f.added.cost)],
+                  ...(f.returns.packs > 0 ? [["+ Returned by customers", num(f.returns.packs), pkr(f.returns.cost)]] : []),
+                  ["- Sold to customers", num(f.sold.packs), pkr(f.sold.cost)],
+                  ...(f.otherOut.packs > 0 ? [["- Adjusted / removed", num(f.otherOut.packs), pkr(f.otherOut.cost)]] : []),
+                ],
+                foot: ["= Stock we have now (at the end)", num(f.closing.packs), pkr(f.closing.cost)],
+              },
             ]
           : []),
-      ],
-      orientation: "landscape",
-      tables: [
         {
-          title: "Sales & Profit",
-          columns: [{ header: "Item" }, { header: "Amount", align: "right" }],
+          compact: true,
+          title: "2. Sales",
+          columns: [{ header: "" }, { header: "Amount", align: "right" }],
           rows: [
             ["Number of sales", num(data.sales?.transactions)],
             ["Total sales", pkr(data.sales?.totalSales)],
-            ["Refunds", pkr(data.sales?.refunds)],
-            ["Net sales", pkr(data.sales?.netSales)],
-            ["Gross profit", pkr(data.profit?.grossProfit)],
-            ["Profit impact of refunds", pkr(data.profit?.refundsAdjustment)],
-            ["Expenses", pkr(data.profit?.expenses)],
+            ...(Number(data.sales?.refunds) > 0 ? [["Refunds", pkr(data.sales?.refunds)]] : []),
+            ...(Number(data.profit?.expenses) > 0 ? [["Expenses", pkr(data.profit?.expenses)]] : []),
           ],
-          foot: ["Net profit", pkr(data.profit?.netProfit)],
-        },
-        ...(data.stockFlow
-          ? [
-              {
-                title: "Stock Flow (opening stock to closing stock)",
-                columns: [
-                  { header: "Step" },
-                  { header: "Packs", align: "right" },
-                  { header: "Amount at cost", align: "right" },
-                  { header: "Retail value", align: "right" },
-                  { header: "Packs after", align: "right" },
-                  { header: "Value after (cost)", align: "right" },
-                ],
-                rows: (() => {
-                  const f = data.stockFlow;
-                  let r = f.opening.packs;
-                  let rc = f.opening.cost;
-                  const after = (sign, d) => {
-                    r += sign * d.packs;
-                    rc += sign * d.cost;
-                    return [num(Math.round(r * 100) / 100), pkr(Math.round(rc * 100) / 100)];
-                  };
-                  return [
-                    ["Opening stock (start of period)", num(f.opening.packs), pkr(f.opening.cost), pkr(f.opening.retail), num(f.opening.packs), pkr(f.opening.cost)],
-                    ["+ Added (restock / purchase)", num(f.added.packs), pkr(f.added.cost), pkr(f.added.retail), ...after(1, f.added)],
-                    ["+ Returned by customers", num(f.returns.packs), pkr(f.returns.cost), pkr(f.returns.retail), ...after(1, f.returns)],
-                    ["- Sold to customers", num(f.sold.packs), pkr(f.sold.cost), pkr(f.sold.retail), ...after(-1, f.sold)],
-                    ["- Adjusted / removed", num(f.otherOut.packs), pkr(f.otherOut.cost), pkr(f.otherOut.retail), ...after(-1, f.otherOut)],
-                  ];
-                })(),
-                foot: ["= Closing stock (end of period)", num(data.stockFlow.closing.packs), pkr(data.stockFlow.closing.cost), pkr(data.stockFlow.closing.retail), num(data.stockFlow.closing.packs), pkr(data.stockFlow.closing.cost)],
-              },
-              ...((data.stockFlow.rows || []).length
-                ? [
-                    {
-                      title: "Stock Movement by Product / Batch",
-                      columns: [
-                        { header: "Product" },
-                        { header: "Batch" },
-                        { header: "Cost / pack", align: "right" },
-                        { header: "Opening", align: "right" },
-                        { header: "+ Added", align: "right" },
-                        { header: "+ Returned", align: "right" },
-                        { header: "- Sold", align: "right" },
-                        { header: "- Other", align: "right" },
-                        { header: "Closing", align: "right" },
-                        { header: "Closing value (cost)", align: "right" },
-                      ],
-                      rows: data.stockFlow.rows.map((r) => [
-                        r.product,
-                        r.batchNumber,
-                        pkr(r.unitCost),
-                        num(r.opening),
-                        num(r.added),
-                        num(r.returns),
-                        num(r.sold),
-                        num(r.otherOut),
-                        num(r.closing),
-                        pkr(r.closingCost),
-                      ]),
-                    },
-                  ]
-                : []),
-            ]
-          : []),
-        ...(period === "daily" && valuation
-          ? [
-              {
-                title: "Stock Valuation (current stock)",
-                columns: [{ header: "Item" }, { header: "Value", align: "right" }],
-                rows: [
-                  ["Stock value (at cost)", pkr(valuation.totalCostValue)],
-                  ["Retail value", pkr(valuation.totalRetailValue)],
-                  ["Potential profit", pkr(valuation.potentialProfit)],
-                  ["SKUs", num(valuation.skuCount ?? 0)],
-                  ["Batches", num(valuation.batchCount ?? 0)],
-                ],
-              },
-            ]
-          : []),
-        {
-          title: "Inventory Sold",
-          columns: [
-            { header: "#", align: "center" },
-            { header: "Product" },
-            { header: "Batch" },
-            { header: "Sold as" },
-            { header: "Qty", align: "right" },
-            { header: "Cost", align: "right" },
-            { header: "Sale Amount", align: "right" },
-            { header: "Profit", align: "right" },
-            { header: "Share", align: "right" },
-          ],
-          rows: soldRows.map((r, i) => [
-            i + 1,
-            r.product,
-            r.batchNumber,
-            r.unit,
-            num(r.quantity),
-            pkr(r.cost),
-            pkr(r.revenue),
-            pkr(r.revenue - r.cost),
-            `${sold?.totalRevenue ? ((r.revenue / sold.totalRevenue) * 100).toFixed(0) : 0}%`,
-          ]),
-          foot: ["", "Total", "", "", num(soldQty), pkr(sold?.totalCost), pkr(sold?.totalRevenue), pkr((sold?.totalRevenue || 0) - (sold?.totalCost || 0)), ""],
+          foot: ["Profit", pkr(data.profit?.netProfit)],
         },
         {
-          title: "Inventory Added",
-          columns: [
-            { header: "#", align: "center" },
-            { header: "Product" },
-            { header: "Batch" },
-            { header: "Supplier" },
-            { header: "Packs", align: "right" },
-            { header: "Unit Cost", align: "right" },
-            { header: "Total Cost", align: "right" },
-            { header: "Retail Value", align: "right" },
-            { header: "Share", align: "right" },
-          ],
-          rows: addedRows.map((r, i) => [
-            i + 1,
-            r.product,
-            r.batchNumber,
-            r.distributor || "-",
-            num(r.quantity),
-            pkr(r.purchasePrice),
-            pkr(r.cost),
-            pkr(r.retailValue),
-            `${added?.totalCost ? ((r.cost / added.totalCost) * 100).toFixed(0) : 0}%`,
-          ]),
-          foot: ["", "Total", "", "", num(addedQty), "", pkr(added?.totalCost), pkr(added?.totalRetailValue), ""],
+          compact: true,
+          title: "3. What we sold",
+          columns: [{ header: "Product" }, { header: "Quantity", align: "right" }, { header: "Sale amount", align: "right" }],
+          rows: topRows(
+            soldList,
+            (e) => [e.product, qtyOf(e), pkr(e.amount)],
+            (rest) => [`Other ${rest.length} product${rest.length === 1 ? "" : "s"}`, "", pkr(rest.reduce((a, e) => a + e.amount, 0))],
+            "Nothing was sold in this period"
+          ),
+          foot: soldList.length ? [`Total (${soldList.length} product${soldList.length === 1 ? "" : "s"})`, "", pkr(sold?.totalRevenue)] : undefined,
+        },
+        {
+          compact: true,
+          title: "4. What we restocked",
+          columns: [{ header: "Product" }, { header: "Packs added", align: "right" }, { header: "Cost", align: "right" }],
+          rows: topRows(
+            addList,
+            (e) => [e.product, num(Math.round(e.packs * 100) / 100), pkr(e.cost)],
+            (rest) => [`Other ${rest.length} product${rest.length === 1 ? "" : "s"}`, num(Math.round(rest.reduce((a, e) => a + e.packs, 0) * 100) / 100), pkr(rest.reduce((a, e) => a + e.cost, 0))],
+            "No stock was added in this period"
+          ),
+          foot: addList.length ? [`Total (${addList.length} product${addList.length === 1 ? "" : "s"})`, num(f.added.packs), pkr(f.added.cost)] : undefined,
         },
       ],
     };
