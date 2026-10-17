@@ -52,10 +52,12 @@ export const useReports = () => {
     }, []);
 
     const getDailySummary = async (date) => reportApi.getDailySummary(date);
+    const getPeriodSummary = async (period, date) => reportApi.getPeriodSummary(period, date);
 
     return {
         isLoading,
         getDailySummary,
+        getPeriodSummary,
         getSalesSummary,
         exportSalesSummary,
         getDailyInventoryLedger,

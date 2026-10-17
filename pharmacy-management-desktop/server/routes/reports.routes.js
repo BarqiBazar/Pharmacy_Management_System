@@ -13,6 +13,7 @@ const {
     salesReport,
     dailyInventoryLedger,
     dailySummary,
+    periodSummary,
 } = require("../controllers/reports.controller");
 
 /**
@@ -41,5 +42,6 @@ router.get("/reports/inventory/daily-ledger", dailyInventoryLedger);
  * @access Private
  */
 router.get("/reports/daily-summary", dailySummary);
+router.get("/reports/period-summary", periodSummary);
 
 module.exports = router;

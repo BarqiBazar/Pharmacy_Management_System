@@ -26,6 +26,12 @@ const {
     differenceInCalendarDays,
     subDays,
     eachDayOfInterval,
+    startOfWeek,
+    endOfWeek,
+    startOfQuarter,
+    endOfQuarter,
+    startOfYear,
+    endOfYear,
 } = require("date-fns");
 
 // ---------- small helpers ----------
@@ -655,161 +661,210 @@ const dailyInventoryLedger = async (req, res) => {
 };
 
 /**
- * Daily summary for the Home dashboard: sales, profit, inventory sold and inventory added
- * for ONE day (defaults to today).
- * @route GET /reports/daily-summary?date=YYYY-MM-DD
+ * Sales / profit / inventory sold / inventory added for a date window.
+ * Shared by the daily, weekly, quarterly, yearly and overall summaries.
  */
-const dailySummary = async (req, res) => {
+const buildPeriodSummary = async (adminId, start, end, meta = {}) => {
+    const startMs = start.getTime();
+    const endMs = end.getTime();
+    const inRange = (iso) => {
+        const t = new Date(iso).getTime();
+        return Number.isFinite(t) && t >= startMs && t <= endMs;
+    };
+    const num = (v) => Number(v) || 0;
+    const round = (v) => Math.round(v * 100) / 100;
+
+    // ---- sales (same rules as transaction statistics) ----
+    const txRes = await dbTransactions.query("transactions/byAdminOrStaff", {
+        key: adminId,
+        include_docs: true,
+    });
+    const allTx = (txRes.rows || [])
+        .map((r) => r.doc)
+        .filter((t) => t && (t.status || "").toLowerCase() !== "delete");
+
+    let totalSales = 0, grossProfit = 0, totalCost = 0, refundsAmount = 0, refundsProfit = 0;
+    let transactionCount = 0;
+    const sold = new Map();
+
+    for (const tx of allTx) {
+        if (Array.isArray(tx.refunds)) {
+            for (const rf of tx.refunds) {
+                if (inRange(rf.createdAt)) {
+                    refundsAmount += num(rf.refundTotal);
+                    refundsProfit += num(rf.refundProfitTotal);
+                }
+            }
+        }
+        if (!inRange(tx.createdAt)) continue;
+        transactionCount += 1;
+        totalSales += num(tx.grandTotal);
+
+        for (const item of tx.items || []) {
+            const qty = num(item.quantity);
+            const retail = num(item.retailPrice);
+            const purchase = num(item.purchasePrice);
+            const packing = num(item.product_packing || 1);
+            const loose = (item.unitType || "product") !== "product";
+            const revenue = item.totalPrice !== undefined
+                ? num(item.totalPrice)
+                : loose && packing > 0 ? (retail / packing) * qty : retail * qty;
+            const cost = loose && packing > 0 ? (purchase / packing) * qty : purchase * qty;
+            totalCost += cost;
+            grossProfit += revenue - cost;
+
+            const key = `${item.stock_id}_${item.batchNumber || "N/A"}_${loose ? "L" : "P"}`;
+            if (!sold.has(key)) {
+                sold.set(key, {
+                    product: item.product_name || "Unknown",
+                    batchNumber: item.batchNumber || "N/A",
+                    unit: loose ? "Loose" : "Pack",
+                    quantity: 0, revenue: 0, cost: 0,
+                });
+            }
+            const row = sold.get(key);
+            row.quantity += qty;
+            row.revenue += revenue;
+            row.cost += cost;
+        }
+    }
+
+    // ---- expenses in the window ----
+    let expenses = 0;
+    try {
+        const exp = await dbExpenses.query("expenses/byDateRange", {
+            startkey: [adminId, format(start, "yyyy-MM-dd")],
+            endkey: [adminId, format(end, "yyyy-MM-dd")],
+            group: true,
+            group_level: 2,
+            reduce: true,
+            inclusive_end: true,
+        });
+        expenses = (exp.rows || []).reduce((a, r) => a + num(r.value), 0);
+    } catch (e) {
+        logError("REPORTS - PERIOD SUMMARY expenses: ", e.message);
+    }
+
+    // ---- inventory added: stock batches created in the window (initial quantity x purchase price) ----
+    const stockRes = await dbStock.query("stock/byAdminOrStaff", {
+        key: adminId,
+        include_docs: true,
+    });
+    const added = (stockRes.rows || [])
+        .map((r) => r.doc)
+        .filter((d) => d && inRange(d.createdAt))
+        .map((d) => {
+            const packing = num(d.product?.packing);
+            const packs = num(d.regularStock) + num(d.bonusStock) + (packing > 0 ? num(d.subQuantity) / packing : 0);
+            return {
+                product: d.product?.name || "Unknown",
+                batchNumber: d.batchNumber || "N/A",
+                distributor: d.distributor?.title || "",
+                quantity: round(packs),
+                purchasePrice: num(d.purchasePrice),
+                retailPrice: num(d.retailPrice),
+                cost: round(packs * num(d.purchasePrice)),
+                retailValue: round(packs * num(d.retailPrice)),
+            };
+        });
+
+    const soldRows = [...sold.values()]
+        .map((r) => ({ ...r, quantity: round(r.quantity), revenue: round(r.revenue), cost: round(r.cost) }))
+        .sort((a, b) => b.revenue - a.revenue);
+
+    return {
+        ...meta,
+        sales: {
+            transactions: transactionCount,
+            totalSales: round(totalSales),
+            refunds: round(refundsAmount),
+            netSales: round(Math.max(0, totalSales - refundsAmount)),
+        },
+        profit: {
+            grossProfit: round(grossProfit),
+            refundsAdjustment: round(refundsProfit),
+            expenses: round(expenses),
+            netProfit: round(grossProfit - refundsProfit - expenses),
+        },
+        inventorySold: {
+            items: soldRows.length,
+            totalRevenue: round(soldRows.reduce((a, r) => a + r.revenue, 0)),
+            totalCost: round(totalCost),
+            rows: soldRows,
+        },
+        inventoryAdded: {
+            items: added.length,
+            totalCost: round(added.reduce((a, r) => a + r.cost, 0)),
+            totalRetailValue: round(added.reduce((a, r) => a + r.retailValue, 0)),
+            rows: added,
+        },
+    };
+};
+
+/**
+ * Summary for the Home dashboard tabs.
+ * @route GET /reports/period-summary?period=daily|weekly|quarterly|yearly|overall&date=YYYY-MM-DD
+ *  - weekly: Monday-Sunday containing `date`; quarterly: calendar quarter; yearly: calendar year
+ *  - overall: first day of data up to now
+ */
+const periodSummary = async (req, res) => {
     try {
         const adminId = req.user.role === "admin" ? req.user._id : req.user.adminId;
-        const day = req.query.date ? parseISO(req.query.date) : new Date();
-        if (Number.isNaN(day.getTime())) {
+        const period = (req.query.period || "daily").toLowerCase();
+        const anchor = req.query.date ? parseISO(req.query.date) : new Date();
+        if (Number.isNaN(anchor.getTime())) {
             return res.status(400).json({ message: "Invalid date" });
         }
-        const dateStr = format(day, "yyyy-MM-dd");
-        const startMs = startOfDay(day).getTime();
-        const endMs = endOfDay(day).getTime();
-        const inDay = (iso) => {
-            const t = new Date(iso).getTime();
-            return Number.isFinite(t) && t >= startMs && t <= endMs;
-        };
-        const num = (v) => Number(v) || 0;
-        const round = (v) => Math.round(v * 100) / 100;
 
-        // ---- sales (same rules as transaction statistics) ----
-        const txRes = await dbTransactions.query("transactions/byAdminOrStaff", {
-            key: adminId,
-            include_docs: true,
-        });
-        const allTx = (txRes.rows || [])
-            .map((r) => r.doc)
-            .filter((t) => t && (t.status || "").toLowerCase() !== "delete");
-
-        let totalSales = 0, grossProfit = 0, totalCost = 0, refundsAmount = 0, refundsProfit = 0;
-        let transactionCount = 0;
-        const sold = new Map();
-
-        for (const tx of allTx) {
-            if (Array.isArray(tx.refunds)) {
-                for (const rf of tx.refunds) {
-                    if (inDay(rf.createdAt)) {
-                        refundsAmount += num(rf.refundTotal);
-                        refundsProfit += num(rf.refundProfitTotal);
-                    }
-                }
-            }
-            if (!inDay(tx.createdAt)) continue;
-            transactionCount += 1;
-            totalSales += num(tx.grandTotal);
-
-            for (const item of tx.items || []) {
-                const qty = num(item.quantity);
-                const retail = num(item.retailPrice);
-                const purchase = num(item.purchasePrice);
-                const packing = num(item.product_packing || 1);
-                const loose = (item.unitType || "product") !== "product";
-                const revenue = item.totalPrice !== undefined
-                    ? num(item.totalPrice)
-                    : loose && packing > 0 ? (retail / packing) * qty : retail * qty;
-                const cost = loose && packing > 0 ? (purchase / packing) * qty : purchase * qty;
-                totalCost += cost;
-                grossProfit += revenue - cost;
-
-                const key = `${item.stock_id}_${item.batchNumber || "N/A"}_${loose ? "L" : "P"}`;
-                if (!sold.has(key)) {
-                    sold.set(key, {
-                        product: item.product_name || "Unknown",
-                        batchNumber: item.batchNumber || "N/A",
-                        unit: loose ? "Loose" : "Pack",
-                        quantity: 0, revenue: 0, cost: 0,
-                    });
-                }
-                const row = sold.get(key);
-                row.quantity += qty;
-                row.revenue += revenue;
-                row.cost += cost;
-            }
+        let start, end;
+        switch (period) {
+            case "daily":
+                start = startOfDay(anchor);
+                end = endOfDay(anchor);
+                break;
+            case "weekly":
+                start = startOfWeek(anchor, { weekStartsOn: 1 });
+                end = endOfWeek(anchor, { weekStartsOn: 1 });
+                break;
+            case "quarterly":
+                start = startOfQuarter(anchor);
+                end = endOfQuarter(anchor);
+                break;
+            case "yearly":
+                start = startOfYear(anchor);
+                end = endOfYear(anchor);
+                break;
+            case "overall":
+                start = new Date(0);
+                end = endOfDay(new Date());
+                break;
+            default:
+                return res.status(400).json({ message: "Invalid period" });
         }
 
-        // ---- expenses for the day ----
-        let expenses = 0;
-        try {
-            const exp = await dbExpenses.query("expenses/byDateRange", {
-                startkey: [adminId, dateStr],
-                endkey: [adminId, dateStr],
-                group: true,
-                group_level: 2,
-                reduce: true,
-                inclusive_end: true,
-            });
-            expenses = (exp.rows || []).reduce((a, r) => a + num(r.value), 0);
-        } catch (e) {
-            logError("REPORTS - DAILY SUMMARY expenses: ", e.message);
-        }
-
-        // ---- inventory added: stock batches created that day (initial quantity x purchase price) ----
-        const stockRes = await dbStock.query("stock/byAdminOrStaff", {
-            key: adminId,
-            include_docs: true,
+        const result = await buildPeriodSummary(adminId, start, end, {
+            period,
+            date: format(anchor, "yyyy-MM-dd"),
+            startDate: period === "overall" ? null : format(start, "yyyy-MM-dd"),
+            endDate: format(end, "yyyy-MM-dd"),
         });
-        const added = (stockRes.rows || [])
-            .map((r) => r.doc)
-            .filter((d) => d && inDay(d.createdAt))
-            .map((d) => {
-                const packing = num(d.product?.packing);
-                const packs = num(d.regularStock) + num(d.bonusStock) + (packing > 0 ? num(d.subQuantity) / packing : 0);
-                return {
-                    product: d.product?.name || "Unknown",
-                    batchNumber: d.batchNumber || "N/A",
-                    distributor: d.distributor?.title || "",
-                    quantity: round(packs),
-                    purchasePrice: num(d.purchasePrice),
-                    retailPrice: num(d.retailPrice),
-                    cost: round(packs * num(d.purchasePrice)),
-                    retailValue: round(packs * num(d.retailPrice)),
-                };
-            });
-
-        const soldRows = [...sold.values()]
-            .map((r) => ({ ...r, quantity: round(r.quantity), revenue: round(r.revenue), cost: round(r.cost) }))
-            .sort((a, b) => b.revenue - a.revenue);
-
-        return res.status(200).json({
-            date: dateStr,
-            sales: {
-                transactions: transactionCount,
-                totalSales: round(totalSales),
-                refunds: round(refundsAmount),
-                netSales: round(Math.max(0, totalSales - refundsAmount)),
-            },
-            profit: {
-                grossProfit: round(grossProfit),
-                refundsAdjustment: round(refundsProfit),
-                expenses: round(expenses),
-                netProfit: round(grossProfit - refundsProfit - expenses),
-            },
-            inventorySold: {
-                items: soldRows.length,
-                totalRevenue: round(soldRows.reduce((a, r) => a + r.revenue, 0)),
-                totalCost: round(totalCost),
-                rows: soldRows,
-            },
-            inventoryAdded: {
-                items: added.length,
-                totalCost: round(added.reduce((a, r) => a + r.cost, 0)),
-                totalRetailValue: round(added.reduce((a, r) => a + r.retailValue, 0)),
-                rows: added,
-            },
-        });
+        return res.status(200).json(result);
     } catch (err) {
-        logError("REPORTS - DAILY SUMMARY: ", err.message);
+        logError("REPORTS - PERIOD SUMMARY: ", err.message);
         console.error(err);
-        return res.status(500).json({ message: "Error building daily summary" });
+        return res.status(500).json({ message: "Error building summary" });
     }
+};
+
+/** Daily summary (kept for backward compatibility): GET /reports/daily-summary?date=YYYY-MM-DD */
+const dailySummary = async (req, res) => {
+    req.query.period = "daily";
+    return periodSummary(req, res);
 };
 
 module.exports = {
     salesReport,
     dailyInventoryLedger,
     dailySummary,
+    periodSummary,
 };

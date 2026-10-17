@@ -83,8 +83,33 @@ const ShareBar = ({ pct, color }) => (
  * Home dashboard tab: one day's sales, profit, inventory sold and inventory added.
  * Opens on today; the arrows / calendar move to other days.
  */
-export default function DailySummary() {
-  const { getDailySummary } = useReports();
+const PERIODS = {
+  daily: {
+    label: "Daily", noun: "Day", current: "Today", view: "date", format: "dd M yy",
+    step: (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n),
+  },
+  weekly: {
+    label: "Weekly", noun: "Week", current: "This Week", view: "date", format: "dd M yy",
+    step: (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7 * n),
+  },
+  quarterly: {
+    label: "Quarterly", noun: "Quarter", current: "This Quarter", view: "month", format: "M yy",
+    step: (d, n) => new Date(d.getFullYear(), d.getMonth() + 3 * n, 1),
+  },
+  yearly: {
+    label: "Yearly", noun: "Year", current: "This Year", view: "year", format: "yy",
+    step: (d, n) => new Date(d.getFullYear() + n, d.getMonth(), 1),
+  },
+  overall: { label: "Overall", noun: "Period", current: "All Time", view: "date", format: "dd M yy", step: (d) => d },
+};
+
+const fmtLong = (iso) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+export default function DailySummary({ period = "daily" }) {
+  const cfg = PERIODS[period] || PERIODS.daily;
+  const isOverall = period === "overall";
+  const { getPeriodSummary } = useReports();
   const { settings } = useSettings();
   const [date, setDate] = useState(startOfToday);
   const [data, setData] = useState(null);
@@ -96,10 +121,10 @@ export default function DailySummary() {
     (async () => {
       setLoading(true);
       try {
-        const res = await getDailySummary(toYMD(date));
+        const res = await getPeriodSummary(period, toYMD(date));
         if (!cancelled) setData(res);
       } catch (e) {
-        console.error("Error loading daily summary:", e);
+        console.error("Error loading summary:", e);
         if (!cancelled) setData(null);
       } finally {
         if (!cancelled) setLoading(false);
@@ -109,16 +134,21 @@ export default function DailySummary() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date]);
+  }, [date, period]);
 
-  const shift = (days) =>
-    setDate((d) => {
-      const n = new Date(d);
-      n.setDate(n.getDate() + days);
-      return n;
-    });
+  const shift = (n) => setDate((d) => cfg.step(d, n));
 
-  const isToday = toYMD(date) === toYMD(new Date());
+  // the shown period is the current one when it reaches today (or for overall)
+  const isCurrent = isOverall || (data?.endDate ? data.endDate >= toYMD(new Date()) : toYMD(date) === toYMD(new Date()));
+  const rangeText = isOverall
+    ? `Since the first record · until ${fmtLong(toYMD(new Date()))}`
+    : data?.startDate && data?.endDate
+    ? data.startDate === data.endDate
+      ? fmtLong(data.startDate)
+      : `${fmtLong(data.startDate)} – ${fmtLong(data.endDate)}`
+    : date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const salesLabel = isOverall ? "Total Sales" : `Sale of the ${cfg.noun}`;
+  const profitLabel = isOverall ? "Total Profit" : `Profit of the ${cfg.noun}`;
   const profit = data?.profit?.netProfit ?? 0;
   const sold = data?.inventorySold;
   const added = data?.inventoryAdded;
@@ -133,14 +163,14 @@ export default function DailySummary() {
     const addedRows = added?.rows || [];
     const model = {
       store: storeFromSettings(settings),
-      title: "Daily Summary Report",
+      title: `${cfg.label} Summary Report`,
       meta: [
-        `Date: ${date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}`,
+        `Period: ${rangeText}`,
         `Generated: ${new Date().toLocaleString()}`,
       ],
       kpis: [
-        { label: "Sale of the Day", value: pkr(data.sales?.netSales) },
-        { label: "Profit of the Day", value: pkr(data.profit?.netProfit) },
+        { label: salesLabel, value: pkr(data.sales?.netSales) },
+        { label: profitLabel, value: pkr(data.profit?.netProfit) },
         { label: "Inventory Sold", value: pkr(sold?.totalRevenue) },
         { label: "Inventory Added", value: pkr(added?.totalCost) },
       ],
@@ -214,31 +244,34 @@ export default function DailySummary() {
         },
       ],
     };
-    exportReportToPdf(model, `daily-summary-${toYMD(date)}.pdf`);
+    exportReportToPdf(model, `${period}-summary-${toYMD(isOverall ? new Date() : date)}.pdf`);
   };
 
   return (
     <div className="flex flex-col gap-4">
       {/* Date navigation */}
       <div className="bg-white dark:bg-gray-800 shadow rounded-lg p-3 flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-2">
-          <Button icon="pi pi-chevron-left" rounded outlined size="small" aria-label="Previous day" tooltip="Previous day" tooltipOptions={{ position: "bottom" }} onClick={() => shift(-1)} />
-          <Calendar
-            value={date}
-            onChange={(e) => e.value && setDate(e.value)}
-            maxDate={new Date()}
-            dateFormat="dd M yy"
-            showIcon
-            inputClassName="text-center font-semibold"
-          />
-          <Button icon="pi pi-chevron-right" rounded outlined size="small" aria-label="Next day" tooltip="Next day" tooltipOptions={{ position: "bottom" }} disabled={isToday} onClick={() => shift(1)} />
-        </div>
+        {!isOverall && (
+          <div className="flex items-center gap-2">
+            <Button icon="pi pi-chevron-left" rounded outlined size="small" aria-label={`Previous ${cfg.noun.toLowerCase()}`} tooltip={`Previous ${cfg.noun.toLowerCase()}`} tooltipOptions={{ position: "bottom" }} onClick={() => shift(-1)} />
+            <Calendar
+              value={date}
+              onChange={(e) => e.value && setDate(e.value)}
+              maxDate={new Date()}
+              view={cfg.view}
+              dateFormat={cfg.format}
+              showIcon
+              inputClassName="text-center font-semibold"
+            />
+            <Button icon="pi pi-chevron-right" rounded outlined size="small" aria-label={`Next ${cfg.noun.toLowerCase()}`} tooltip={`Next ${cfg.noun.toLowerCase()}`} tooltipOptions={{ position: "bottom" }} disabled={isCurrent} onClick={() => shift(1)} />
+          </div>
+        )}
         <div className="flex flex-col leading-tight">
           <span className="font-semibold text-gray-800 dark:text-gray-100">
-            {isToday ? "Today" : date.toLocaleDateString("en-GB", { weekday: "long" })}
+            {isCurrent ? cfg.current : `${cfg.label} Summary`}
           </span>
           <span className="text-xs text-gray-500 dark:text-gray-400">
-            {date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}
+            {rangeText}
             {loading && " · loading…"}
           </span>
         </div>
@@ -251,7 +284,7 @@ export default function DailySummary() {
           disabled={!data || loading}
           onClick={onDownloadPdf}
         />
-        {!isToday && <Button label="Back to Today" icon="pi pi-calendar" size="small" text onClick={() => setDate(startOfToday())} />}
+        {!isCurrent && <Button label={`Back to ${cfg.current}`} icon="pi pi-calendar" size="small" text onClick={() => setDate(startOfToday())} />}
       </div>
 
       {/* KPI cards: the last two open the detail panel below */}
@@ -259,14 +292,14 @@ export default function DailySummary() {
         <StatCard
           icon="pi-shopping-cart"
           tone="blue"
-          label="Sale of the Day"
+          label={salesLabel}
           value={currency(data?.sales?.netSales)}
           sub={`${data?.sales?.transactions ?? 0} sales · refunds ${currency(data?.sales?.refunds)}`}
         />
         <StatCard
           icon={profit < 0 ? "pi-arrow-down-right" : "pi-arrow-up-right"}
           tone={profit < 0 ? "red" : "green"}
-          label="Profit of the Day"
+          label={profitLabel}
           value={currency(profit)}
           valueClass={profit < 0 ? "!text-red-600" : "!text-green-600"}
           sub={`Gross ${currency(data?.profit?.grossProfit)} − expenses ${currency(data?.profit?.expenses)}`}
@@ -334,7 +367,7 @@ export default function DailySummary() {
               rows={10}
               rowsPerPageOptions={[10, 25, 50]}
               loading={loading}
-              emptyMessage="Nothing was sold on this day"
+              emptyMessage="Nothing was sold in this period"
               sortField="revenue"
               sortOrder={-1}
             >
@@ -374,7 +407,7 @@ export default function DailySummary() {
               rows={10}
               rowsPerPageOptions={[10, 25, 50]}
               loading={loading}
-              emptyMessage="No stock was added on this day"
+              emptyMessage="No stock was added in this period"
               sortField="cost"
               sortOrder={-1}
             >
