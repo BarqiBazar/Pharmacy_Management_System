@@ -438,7 +438,7 @@ export default function Home() {
         <h4 className="text-base font-semibold text-gray-700 dark:text-gray-200 mt-6 mb-2">Products, Trends &amp; Stock Alerts</h4>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* Best-Selling Products */}
-          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 h-fit">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 h-full">
             <DataTable
               value={statistics ? statistics.bestSellingProducts : []}
               rows={5}
@@ -458,13 +458,13 @@ export default function Home() {
           </div>
 
           {/* Sales Overview Chart */}
-          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 lg:col-span-2 h-fit">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 lg:col-span-2 h-full">
             <h5 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-4">Sales Overview</h5>
-            <Chart type="line" data={lineData} options={lineOptions} height="400px" />
+            <Chart type="line" data={lineData} options={lineOptions} height="320px" />
           </div>
 
           {/* Stock About to Expire */}
-          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-fit">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-full">
             <DataTable
               value={stockAboutToExpire || []}
               lazy
@@ -508,7 +508,7 @@ export default function Home() {
           </div>
 
           {/* Popular Procedures */}
-          {/* <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-fit">
+          {/* <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-full">
             <DataTable
               value={statistics ? statistics.popularProcedures : []}
               rows={5}
@@ -528,7 +528,7 @@ export default function Home() {
           </div> */}
 
           {/* Low Stock Products */}
-          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-fit">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-full">
             <DataTable
               value={stock || []}
               lazy
@@ -562,7 +562,7 @@ export default function Home() {
           </div>
 
           {/* Out of Stock Products */}
-          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-fit">
+          <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-full">
             <DataTable
               value={outOfStockProducts || []}
               lazy

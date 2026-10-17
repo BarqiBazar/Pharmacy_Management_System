@@ -447,7 +447,7 @@ export default function Home() {
         <div className="mt-4 grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* Best-Selling Products */}
           {can("bestSelling") && (
-            <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 h-fit">
+            <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 h-full">
               <DataTable
                 value={statistics ? statistics.bestSellingProducts : []}
                 rows={5}
@@ -469,15 +469,15 @@ export default function Home() {
 
           {/* Sales Overview Chart */}
           {can("salesChart") && (
-            <div className={`bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 h-fit ${can("bestSelling") ? "col-span-1 lg:col-span-2" : "col-span-1 lg:col-span-3"}`}>
+            <div className={`bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 h-full ${can("bestSelling") ? "col-span-1 lg:col-span-2" : "col-span-1 lg:col-span-3"}`}>
               <h5 className="text-lg font-semibold text-gray-800 dark:text-gray-100 mb-4">Sales Overview</h5>
-              <Chart type="line" data={lineData} options={lineOptions} height="400px" />
+              <Chart type="line" data={lineData} options={lineOptions} height="320px" />
             </div>
           )}
 
           {/* Stock About to Expire */}
           {can("expiringSoon") && (
-            <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-fit">
+            <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-full">
               <DataTable
                 value={stockAboutToExpire || []}
                 lazy
@@ -520,7 +520,7 @@ export default function Home() {
 
           {/* Low Stock Products */}
           {can("lowStock") && (
-            <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-fit">
+            <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-full">
               <DataTable
                 value={stock || []}
                 lazy
@@ -553,7 +553,7 @@ export default function Home() {
 
           {/* Out of Stock Products */}
           {can("outOfStock") && (
-            <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-fit">
+            <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4 col-span-1 h-full">
               <DataTable
                 value={outOfStockProducts || []}
                 lazy
