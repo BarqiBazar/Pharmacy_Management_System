@@ -221,24 +221,27 @@ export default function DailySummary({ period = "daily" }) {
                   { header: "Packs", align: "right" },
                   { header: "Amount at cost", align: "right" },
                   { header: "Retail value", align: "right" },
-                  { header: "Stock after (packs)", align: "right" },
+                  { header: "Packs after", align: "right" },
+                  { header: "Value after (cost)", align: "right" },
                 ],
                 rows: (() => {
                   const f = data.stockFlow;
                   let r = f.opening.packs;
-                  const after = (sign, p) => {
-                    r += sign * p;
-                    return num(Math.round(r * 100) / 100);
+                  let rc = f.opening.cost;
+                  const after = (sign, d) => {
+                    r += sign * d.packs;
+                    rc += sign * d.cost;
+                    return [num(Math.round(r * 100) / 100), pkr(Math.round(rc * 100) / 100)];
                   };
                   return [
-                    ["Opening stock (start of period)", num(f.opening.packs), pkr(f.opening.cost), pkr(f.opening.retail), num(f.opening.packs)],
-                    ["- Sold to customers", num(f.sold.packs), pkr(f.sold.cost), pkr(f.sold.retail), after(-1, f.sold.packs)],
-                    ["+ Added (restock / purchase)", num(f.added.packs), pkr(f.added.cost), pkr(f.added.retail), after(1, f.added.packs)],
-                    ["+ Returned by customers", num(f.returns.packs), pkr(f.returns.cost), pkr(f.returns.retail), after(1, f.returns.packs)],
-                    ["- Adjusted / removed", num(f.otherOut.packs), pkr(f.otherOut.cost), pkr(f.otherOut.retail), after(-1, f.otherOut.packs)],
+                    ["Opening stock (start of period)", num(f.opening.packs), pkr(f.opening.cost), pkr(f.opening.retail), num(f.opening.packs), pkr(f.opening.cost)],
+                    ["- Sold to customers", num(f.sold.packs), pkr(f.sold.cost), pkr(f.sold.retail), ...after(-1, f.sold)],
+                    ["+ Added (restock / purchase)", num(f.added.packs), pkr(f.added.cost), pkr(f.added.retail), ...after(1, f.added)],
+                    ["+ Returned by customers", num(f.returns.packs), pkr(f.returns.cost), pkr(f.returns.retail), ...after(1, f.returns)],
+                    ["- Adjusted / removed", num(f.otherOut.packs), pkr(f.otherOut.cost), pkr(f.otherOut.retail), ...after(-1, f.otherOut)],
                   ];
                 })(),
-                foot: ["= Closing stock (end of period)", num(data.stockFlow.closing.packs), pkr(data.stockFlow.closing.cost), pkr(data.stockFlow.closing.retail), num(data.stockFlow.closing.packs)],
+                foot: ["= Closing stock (end of period)", num(data.stockFlow.closing.packs), pkr(data.stockFlow.closing.cost), pkr(data.stockFlow.closing.retail), num(data.stockFlow.closing.packs), pkr(data.stockFlow.closing.cost)],
               },
               ...((data.stockFlow.rows || []).length
                 ? [
@@ -483,18 +486,25 @@ export default function DailySummary({ period = "daily" }) {
             const bar = { gray: "border-gray-400", red: "border-red-500", green: "border-green-500", amber: "border-amber-500", blue: "border-blue-600" };
             const text = { gray: "", red: "text-red-600", green: "text-green-600", amber: "text-amber-600", blue: "text-blue-700 dark:text-blue-300" };
             let running = f.opening.packs;
+            let runningCost = f.opening.cost;
+            const r2 = (v) => Math.round(v * 100) / 100;
             const rows = steps.map((st) => {
-              if (st.key !== "opening") running += st.sign === "−" ? -st.d.packs : st.d.packs;
-              return { ...st, after: Math.round(running * 100) / 100 };
+              if (st.key !== "opening") {
+                const k = st.sign === "−" ? -1 : 1;
+                running += k * st.d.packs;
+                runningCost += k * st.d.cost; // removed stock is taken off the money figure too
+              }
+              return { ...st, after: r2(running), afterCost: r2(runningCost) };
             });
-            rows.push({ key: "closing", sign: "=", label: "Closing stock", note: "What you have at the end", d: f.closing, tone: "blue", after: f.closing.packs });
+            rows.push({ key: "closing", sign: "=", label: "Closing stock", note: "What you have at the end", d: f.closing, tone: "blue", after: f.closing.packs, afterCost: f.closing.cost });
             return (
               <div className="mb-4 rounded-lg border border-gray-200 dark:border-gray-600 overflow-hidden">
                 <div className="hidden sm:grid grid-cols-12 gap-2 bg-gray-50 dark:bg-gray-900/40 px-3 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400">
-                  <div className="col-span-5">Step</div>
+                  <div className="col-span-4">Step</div>
                   <div className="col-span-2 text-right">Packs</div>
-                  <div className="col-span-3 text-right">Amount (at cost price)</div>
-                  <div className="col-span-2 text-right">Stock after</div>
+                  <div className="col-span-2 text-right">Amount (at cost)</div>
+                  <div className="col-span-2 text-right">Packs after</div>
+                  <div className="col-span-2 text-right">Value after</div>
                 </div>
                 {rows.map((r, i) => (
                   <div
@@ -503,7 +513,7 @@ export default function DailySummary({ period = "daily" }) {
                       i > 0 ? "border-t border-gray-100 dark:border-gray-700" : ""
                     } ${r.key === "closing" ? "bg-blue-50 dark:bg-blue-900/20" : ""}`}
                   >
-                    <div className="col-span-12 sm:col-span-5 flex items-center gap-3">
+                    <div className="col-span-12 sm:col-span-4 flex items-center gap-3">
                       <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center font-bold bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 ${text[r.tone]}`}>
                         {r.sign || "•"}
                       </span>
@@ -512,19 +522,23 @@ export default function DailySummary({ period = "daily" }) {
                         <span className="block text-xs text-gray-500 dark:text-gray-400">{r.note}</span>
                       </span>
                     </div>
-                    <div className={`col-span-4 sm:col-span-2 text-right font-semibold ${text[r.tone]}`}>
+                    <div className={`col-span-3 sm:col-span-2 text-right font-semibold ${text[r.tone]}`}>
                       {r.sign === "+" || r.sign === "−" ? r.sign + " " : ""}
                       {r.d.packs}
                       <span className="block sm:hidden text-xs font-normal text-gray-500">packs</span>
                     </div>
-                    <div className={`col-span-4 sm:col-span-3 text-right ${text[r.tone]}`}>
+                    <div className={`col-span-3 sm:col-span-2 text-right ${text[r.tone]}`}>
                       {r.sign === "+" || r.sign === "−" ? r.sign + " " : ""}
                       {currency(r.d.cost)}
                       <span className="block sm:hidden text-xs text-gray-500">at cost</span>
                     </div>
-                    <div className="col-span-4 sm:col-span-2 text-right font-bold text-gray-800 dark:text-gray-100">
+                    <div className="col-span-3 sm:col-span-2 text-right font-bold text-gray-800 dark:text-gray-100">
                       {r.after}
-                      <span className="block sm:hidden text-xs font-normal text-gray-500">after</span>
+                      <span className="block sm:hidden text-xs font-normal text-gray-500">packs after</span>
+                    </div>
+                    <div className="col-span-3 sm:col-span-2 text-right font-bold text-gray-800 dark:text-gray-100">
+                      {currency(r.afterCost)}
+                      <span className="block sm:hidden text-xs font-normal text-gray-500">value after</span>
                     </div>
                   </div>
                 ))}
