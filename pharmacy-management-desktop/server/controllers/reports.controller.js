@@ -770,6 +770,7 @@ const buildStockFlow = async (adminId, start, end) => {
                 returns: round2(inWin.returns),
                 sold: round2(inWin.sold),
                 otherOut: round2(inWin.otherOut),
+                unitCost: round2(b.cost),
                 closing: round2(closing),
                 closingCost: round2(closing * b.cost),
             });

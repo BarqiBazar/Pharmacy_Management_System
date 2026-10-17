@@ -79,30 +79,6 @@ const EmptyState = ({ icon, text }) => (
   </div>
 );
 
-const FlowBox = ({ label, packs, cost, tone, sign }) => {
-  const t = {
-    gray: "border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/40",
-    green: "border-green-300 dark:border-green-700 bg-green-50 dark:bg-green-900/30",
-    red: "border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-900/30",
-    blue: "border-blue-400 dark:border-blue-600 bg-blue-50 dark:bg-blue-900/30",
-    amber: "border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/30",
-  }[tone];
-  return (
-    <div className={`rounded-lg border ${t} px-3 py-2 min-w-[8.5rem] flex-1`}>
-      <p className="text-xs text-gray-500 dark:text-gray-400">{label}</p>
-      <p className="text-lg font-bold text-gray-800 dark:text-gray-100">
-        {sign}
-        {packs} <span className="text-xs font-normal">pack(s)</span>
-      </p>
-      <p className="text-xs text-gray-500 dark:text-gray-400">{currency(cost)} at cost</p>
-    </div>
-  );
-};
-
-const Op = ({ children }) => (
-  <span className="self-center text-2xl font-bold text-gray-400 dark:text-gray-500 px-1">{children}</span>
-);
-
 const ShareBar = ({ pct, color }) => (
   <div className="flex items-center gap-2" style={{ minWidth: "7rem" }}>
     <div className="flex-1 h-2 rounded bg-gray-200 dark:bg-gray-700 overflow-hidden">
@@ -243,17 +219,26 @@ export default function DailySummary({ period = "daily" }) {
                 columns: [
                   { header: "Step" },
                   { header: "Packs", align: "right" },
-                  { header: "Value at cost", align: "right" },
+                  { header: "Amount at cost", align: "right" },
                   { header: "Retail value", align: "right" },
+                  { header: "Stock after (packs)", align: "right" },
                 ],
-                rows: [
-                  ["Opening stock (start of period)", num(data.stockFlow.opening.packs), pkr(data.stockFlow.opening.cost), pkr(data.stockFlow.opening.retail)],
-                  ["+ Stock added (purchase / restock)", num(data.stockFlow.added.packs), pkr(data.stockFlow.added.cost), pkr(data.stockFlow.added.retail)],
-                  ["+ Sales returned by customers", num(data.stockFlow.returns.packs), pkr(data.stockFlow.returns.cost), pkr(data.stockFlow.returns.retail)],
-                  ["- Sold", num(data.stockFlow.sold.packs), pkr(data.stockFlow.sold.cost), pkr(data.stockFlow.sold.retail)],
-                  ["- Adjustments / removed", num(data.stockFlow.otherOut.packs), pkr(data.stockFlow.otherOut.cost), pkr(data.stockFlow.otherOut.retail)],
-                ],
-                foot: ["= Closing stock (end of period)", num(data.stockFlow.closing.packs), pkr(data.stockFlow.closing.cost), pkr(data.stockFlow.closing.retail)],
+                rows: (() => {
+                  const f = data.stockFlow;
+                  let r = f.opening.packs;
+                  const after = (sign, p) => {
+                    r += sign * p;
+                    return num(Math.round(r * 100) / 100);
+                  };
+                  return [
+                    ["Opening stock (start of period)", num(f.opening.packs), pkr(f.opening.cost), pkr(f.opening.retail), num(f.opening.packs)],
+                    ["- Sold to customers", num(f.sold.packs), pkr(f.sold.cost), pkr(f.sold.retail), after(-1, f.sold.packs)],
+                    ["+ Added (restock / purchase)", num(f.added.packs), pkr(f.added.cost), pkr(f.added.retail), after(1, f.added.packs)],
+                    ["+ Returned by customers", num(f.returns.packs), pkr(f.returns.cost), pkr(f.returns.retail), after(1, f.returns.packs)],
+                    ["- Adjusted / removed", num(f.otherOut.packs), pkr(f.otherOut.cost), pkr(f.otherOut.retail), after(-1, f.otherOut.packs)],
+                  ];
+                })(),
+                foot: ["= Closing stock (end of period)", num(data.stockFlow.closing.packs), pkr(data.stockFlow.closing.cost), pkr(data.stockFlow.closing.retail), num(data.stockFlow.closing.packs)],
               },
               ...((data.stockFlow.rows || []).length
                 ? [
@@ -262,6 +247,7 @@ export default function DailySummary({ period = "daily" }) {
                       columns: [
                         { header: "Product" },
                         { header: "Batch" },
+                        { header: "Cost / pack", align: "right" },
                         { header: "Opening", align: "right" },
                         { header: "+ Added", align: "right" },
                         { header: "+ Returned", align: "right" },
@@ -273,6 +259,7 @@ export default function DailySummary({ period = "daily" }) {
                       rows: data.stockFlow.rows.map((r) => [
                         r.product,
                         r.batchNumber,
+                        pkr(r.unitCost),
                         num(r.opening),
                         num(r.added),
                         num(r.returns),
@@ -479,41 +466,106 @@ export default function DailySummary({ period = "daily" }) {
             {data.stockFlow.otherOut.packs > 0 && <>, removed/adjusted <strong>{data.stockFlow.otherOut.packs}</strong></>}
             {" "}→ now <strong>{data.stockFlow.closing.packs}</strong> pack(s) worth <strong>{currency(data.stockFlow.closing.cost)}</strong>.
           </p>
-          <div className="flex flex-wrap gap-2 mb-4">
-            <FlowBox label="Opening stock" tone="gray" packs={data.stockFlow.opening.packs} cost={data.stockFlow.opening.cost} />
-            <Op>−</Op>
-            <FlowBox label="Sold" tone="red" sign="" packs={data.stockFlow.sold.packs} cost={data.stockFlow.sold.cost} />
-            <Op>+</Op>
-            <FlowBox label="Added (restock / purchase)" tone="green" packs={data.stockFlow.added.packs} cost={data.stockFlow.added.cost} />
-            {data.stockFlow.returns.packs > 0 && (
-              <>
-                <Op>+</Op>
-                <FlowBox label="Returned by customers" tone="green" packs={data.stockFlow.returns.packs} cost={data.stockFlow.returns.cost} />
-              </>
-            )}
-            {data.stockFlow.otherOut.packs > 0 && (
-              <>
-                <Op>−</Op>
-                <FlowBox label="Adjusted / removed" tone="amber" packs={data.stockFlow.otherOut.packs} cost={data.stockFlow.otherOut.cost} />
-              </>
-            )}
-            <Op>=</Op>
-            <FlowBox label="Closing stock" tone="blue" packs={data.stockFlow.closing.packs} cost={data.stockFlow.closing.cost} />
-          </div>
+          {/* Step-by-step ledger: what happened, how many packs, how much money, stock left after it */}
+          {(() => {
+            const f = data.stockFlow;
+            const steps = [
+              { key: "opening", sign: "", label: "Opening stock", note: "Stock you had at the start", d: f.opening, tone: "gray" },
+              { key: "sold", sign: "−", label: "Sold", note: "Sold to customers", d: f.sold, tone: "red" },
+              { key: "added", sign: "+", label: "Added", note: "Restocked or newly purchased", d: f.added, tone: "green" },
+              ...(f.returns.packs > 0
+                ? [{ key: "returns", sign: "+", label: "Returned by customers", note: "Sales returns put back on the shelf", d: f.returns, tone: "green" }]
+                : []),
+              ...(f.otherOut.packs > 0
+                ? [{ key: "otherOut", sign: "−", label: "Adjusted / removed", note: "Reduced by a stock edit or a deleted batch", d: f.otherOut, tone: "amber" }]
+                : []),
+            ];
+            const bar = { gray: "border-gray-400", red: "border-red-500", green: "border-green-500", amber: "border-amber-500", blue: "border-blue-600" };
+            const text = { gray: "", red: "text-red-600", green: "text-green-600", amber: "text-amber-600", blue: "text-blue-700 dark:text-blue-300" };
+            let running = f.opening.packs;
+            const rows = steps.map((st) => {
+              if (st.key !== "opening") running += st.sign === "−" ? -st.d.packs : st.d.packs;
+              return { ...st, after: Math.round(running * 100) / 100 };
+            });
+            rows.push({ key: "closing", sign: "=", label: "Closing stock", note: "What you have at the end", d: f.closing, tone: "blue", after: f.closing.packs });
+            return (
+              <div className="mb-4 rounded-lg border border-gray-200 dark:border-gray-600 overflow-hidden">
+                <div className="hidden sm:grid grid-cols-12 gap-2 bg-gray-50 dark:bg-gray-900/40 px-3 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400">
+                  <div className="col-span-5">Step</div>
+                  <div className="col-span-2 text-right">Packs</div>
+                  <div className="col-span-3 text-right">Amount (at cost price)</div>
+                  <div className="col-span-2 text-right">Stock after</div>
+                </div>
+                {rows.map((r, i) => (
+                  <div
+                    key={r.key}
+                    className={`grid grid-cols-12 gap-2 items-center px-3 py-3 border-l-4 ${bar[r.tone]} ${
+                      i > 0 ? "border-t border-gray-100 dark:border-gray-700" : ""
+                    } ${r.key === "closing" ? "bg-blue-50 dark:bg-blue-900/20" : ""}`}
+                  >
+                    <div className="col-span-12 sm:col-span-5 flex items-center gap-3">
+                      <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center font-bold bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 ${text[r.tone]}`}>
+                        {r.sign || "•"}
+                      </span>
+                      <span className="leading-tight">
+                        <span className="block font-semibold text-gray-800 dark:text-gray-100">{r.label}</span>
+                        <span className="block text-xs text-gray-500 dark:text-gray-400">{r.note}</span>
+                      </span>
+                    </div>
+                    <div className={`col-span-4 sm:col-span-2 text-right font-semibold ${text[r.tone]}`}>
+                      {r.sign === "+" || r.sign === "−" ? r.sign + " " : ""}
+                      {r.d.packs}
+                      <span className="block sm:hidden text-xs font-normal text-gray-500">packs</span>
+                    </div>
+                    <div className={`col-span-4 sm:col-span-3 text-right ${text[r.tone]}`}>
+                      {r.sign === "+" || r.sign === "−" ? r.sign + " " : ""}
+                      {currency(r.d.cost)}
+                      <span className="block sm:hidden text-xs text-gray-500">at cost</span>
+                    </div>
+                    <div className="col-span-4 sm:col-span-2 text-right font-bold text-gray-800 dark:text-gray-100">
+                      {r.after}
+                      <span className="block sm:hidden text-xs font-normal text-gray-500">after</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
           {(data.stockFlow.rows || []).length === 0 ? (
             <EmptyState icon="pi-arrows-v" text="No stock moved in this period" />
           ) : (
-            <DataTable value={data.stockFlow.rows} size="small" stripedRows paginator rows={8} rowsPerPageOptions={[8, 25, 50]}>
-              <Column field="product" header="Product" sortable bodyClassName="font-medium" />
-              <Column field="batchNumber" header="Batch" />
-              <Column field="opening" header="Opening" />
-              <Column field="added" header="+ Added" body={(r) => <span className="text-green-600">{r.added || "–"}</span>} />
-              <Column field="returns" header="+ Returned" body={(r) => <span className="text-green-600">{r.returns || "–"}</span>} />
-              <Column field="sold" header="− Sold" body={(r) => <span className="text-red-600">{r.sold || "–"}</span>} />
-              <Column field="otherOut" header="− Other" body={(r) => <span className="text-amber-600">{r.otherOut || "–"}</span>} />
-              <Column field="closing" header="Closing" bodyClassName="font-semibold" />
-              <Column field="closingCost" header="Closing value" body={(r) => currency(r.closingCost)} />
-            </DataTable>
+            <>
+              <h6 className="font-semibold mb-2 text-gray-700 dark:text-gray-200">What happened to each product</h6>
+              <DataTable value={data.stockFlow.rows} size="small" stripedRows paginator rows={8} rowsPerPageOptions={[8, 25, 50]}>
+                <Column field="product" header="Product" sortable bodyClassName="font-medium" />
+                <Column field="batchNumber" header="Batch" />
+                <Column field="unitCost" header="Cost / pack" body={(r) => currency(r.unitCost)} />
+                {[
+                  ["opening", "Opening", "", ""],
+                  ["added", "+ Added", "text-green-600", ""],
+                  ["returns", "+ Returned", "text-green-600", ""],
+                  ["sold", "− Sold", "text-red-600", ""],
+                  ["otherOut", "− Other", "text-amber-600", ""],
+                  ["closing", "Closing", "font-semibold", ""],
+                ].map(([key, header, cls]) => (
+                  <Column
+                    key={key}
+                    field={key}
+                    header={header}
+                    body={(r) =>
+                      !r[key] ? (
+                        <span className="text-gray-400">–</span>
+                      ) : (
+                        <div className={cls}>
+                          <div>{r[key]}</div>
+                          <div className="text-xs font-normal text-gray-500 dark:text-gray-400">{currency(r[key] * r.unitCost)}</div>
+                        </div>
+                      )
+                    }
+                  />
+                ))}
+              </DataTable>
+            </>
           )}
         </div>
       )}
