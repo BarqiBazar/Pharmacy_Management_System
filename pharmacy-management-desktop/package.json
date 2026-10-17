@@ -1,6 +1,6 @@
 {
   "name": "pharmacy-management-system",
-  "version": "3.0.0",
+  "version": "0.0.3",
   "description": "Pharmacy / Medical Store POS — inventory with batch & expiry, barcode, suppliers, billing and reports.",
   "main": "main.js",
   "scripts": {
