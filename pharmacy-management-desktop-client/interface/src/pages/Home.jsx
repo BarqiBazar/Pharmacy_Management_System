@@ -280,21 +280,6 @@ export default function Home() {
 
   return (
     <TabView className="home-tabs" scrollable>
-      <TabPanel header="Daily Summary" leftIcon="pi pi-calendar mr-2" headerClassName="font-semibold">
-        <DailySummary period="daily" />
-      </TabPanel>
-      <TabPanel header="Weekly Summary" leftIcon="pi pi-calendar-plus mr-2" headerClassName="font-semibold">
-        <DailySummary period="weekly" />
-      </TabPanel>
-      <TabPanel header="Quarterly Summary" leftIcon="pi pi-th-large mr-2" headerClassName="font-semibold">
-        <DailySummary period="quarterly" />
-      </TabPanel>
-      <TabPanel header="Yearly Summary" leftIcon="pi pi-calendar-times mr-2" headerClassName="font-semibold">
-        <DailySummary period="yearly" />
-      </TabPanel>
-      <TabPanel header="Overall (Day 1 to Now)" leftIcon="pi pi-globe mr-2" headerClassName="font-semibold">
-        <DailySummary period="overall" />
-      </TabPanel>
       <TabPanel header="Overview" leftIcon="pi pi-chart-bar mr-2" headerClassName="font-semibold">
     <>
       {/* Header Section */}
@@ -595,6 +580,21 @@ export default function Home() {
         </div>
       </>
     </>
+      </TabPanel>
+      <TabPanel header="Daily Summary" leftIcon="pi pi-calendar mr-2" headerClassName="font-semibold">
+        <DailySummary period="daily" />
+      </TabPanel>
+      <TabPanel header="Weekly Summary" leftIcon="pi pi-calendar-plus mr-2" headerClassName="font-semibold">
+        <DailySummary period="weekly" />
+      </TabPanel>
+      <TabPanel header="Quarterly Summary" leftIcon="pi pi-th-large mr-2" headerClassName="font-semibold">
+        <DailySummary period="quarterly" />
+      </TabPanel>
+      <TabPanel header="Yearly Summary" leftIcon="pi pi-calendar-times mr-2" headerClassName="font-semibold">
+        <DailySummary period="yearly" />
+      </TabPanel>
+      <TabPanel header="Overall (Day 1 to Now)" leftIcon="pi pi-globe mr-2" headerClassName="font-semibold">
+        <DailySummary period="overall" />
       </TabPanel>
     </TabView>
   );
