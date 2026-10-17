@@ -193,6 +193,15 @@ export default function DailySummary({ period = "daily" }) {
         { label: profitLabel, value: pkr(data.profit?.netProfit) },
         { label: "Inventory Sold", value: pkr(sold?.totalRevenue) },
         { label: "Inventory Added", value: pkr(added?.totalCost) },
+        // stock position at a glance (second row, highlighted)
+        ...(data.stockFlow
+          ? [
+              { label: "Opening stock (packs)", value: num(data.stockFlow.opening.packs), accent: true },
+              { label: "Closing stock (end of period)", value: `${num(data.stockFlow.closing.packs)} packs`, accent: true },
+              { label: "Closing stock value (at cost)", value: pkr(data.stockFlow.closing.cost), accent: true },
+              { label: "Closing stock retail value", value: pkr(data.stockFlow.closing.retail), accent: true },
+            ]
+          : []),
       ],
       orientation: "landscape",
       tables: [

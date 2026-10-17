@@ -121,8 +121,14 @@ const drawKpis = (doc, kpis, startY) => {
   let x = marginX;
   let y = startY;
   kpis.forEach((k, i) => {
-    doc.setDrawColor(226, 232, 240);
-    doc.setFillColor(248, 250, 252);
+    // accent boxes (e.g. closing stock) get a blue tint so they stand out
+    if (k.accent) {
+      doc.setDrawColor(147, 197, 253);
+      doc.setFillColor(239, 246, 255);
+    } else {
+      doc.setDrawColor(226, 232, 240);
+      doc.setFillColor(248, 250, 252);
+    }
     doc.roundedRect(x, y, boxW, boxH, 4, 4, "FD");
 
     doc.setFont("helvetica", "normal");
