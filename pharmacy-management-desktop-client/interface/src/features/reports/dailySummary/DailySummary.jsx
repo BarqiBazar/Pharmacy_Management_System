@@ -9,12 +9,10 @@ import { useReports } from "../hooks/useReports";
 import { useSettings } from "@/hooks/useSettings";
 import { exportReportToPdf, storeFromSettings, pkr, num } from "@/utils/reportExport";
 
-const currency = (n) => {
-  const v = Number.isFinite(Number(n)) ? Number(n) : 0;
-  // absurdly large values (usually a wrongly typed price) stay readable instead of 25 digits
-  if (Math.abs(v) >= 1e12) return `Rs ${v.toExponential(2).replace("e+", " × 10^")}`;
-  return new Intl.NumberFormat("en-PK", { style: "currency", currency: "PKR" }).format(v);
-};
+const currency = (n) =>
+  new Intl.NumberFormat("en-PK", { style: "currency", currency: "PKR" }).format(
+    Number.isFinite(Number(n)) ? Number(n) : 0
+  );
 
 const toYMD = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
