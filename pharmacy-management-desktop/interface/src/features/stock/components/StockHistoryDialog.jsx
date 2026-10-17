@@ -1,484 +1,272 @@
-import { useState, useEffect, useContext } from "react";
+import { useState, useEffect, useContext, useMemo } from "react";
 import { Dialog } from "primereact/dialog";
-import { DataTable } from "primereact/datatable";
-import { Column } from "primereact/column";
-import { Button } from "primereact/button";
 import { Tag } from "primereact/tag";
-import { Timeline } from "primereact/timeline";
-import { Card } from "primereact/card";
-import { TabView, TabPanel } from "primereact/tabview";
-import { InputText } from "primereact/inputtext";
-import { Calendar } from "primereact/calendar";
-import { Dropdown } from "primereact/dropdown";
-import { Badge } from "primereact/badge";
-import { Avatar } from "primereact/avatar";
-import { Chip } from "primereact/chip";
 import { ProgressSpinner } from "primereact/progressspinner";
-import { ScrollPanel } from "primereact/scrollpanel";
-import { OverlayPanel } from "primereact/overlaypanel";
 
 import { useStockHistory } from "../hooks/useStock";
 import { GlobalToastContext } from "@/providers/GlobalToastProvider";
-import { StockHistoryDashboard } from "./StockHistoryDashboard";
+
+/**
+ * Stock history for ONE stock batch, split into two simple sides:
+ *   IN STOCK  (left)  - stock purchase / added, sales return, adjustment +
+ *   OUT STOCK (right) - sale, purchase return, adjustment -
+ * Price / expiry / batch / status edits do not move stock, so they sit in a small
+ * "Other updates" list underneath.
+ */
+
+const num = (v) => Number(v) || 0;
+const round2 = (v) => Math.round(v * 100) / 100;
+
+const fmtDateTime = (d) =>
+  new Date(d).toLocaleString("en-GB", {
+    day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true,
+  });
+
+const OTHER_LABELS = {
+  PRICE_UPDATE: "Price updated",
+  EXPIRY_UPDATE: "Expiry updated",
+  BATCH_UPDATE: "Batch updated",
+  STATUS_CHANGE: "Status changed",
+  UPDATE: "Details updated",
+};
+
+/** Turn a raw history record into { side, label, qty, ... } */
+const classify = (item) => {
+  const action = item.action;
+  const after = item.stock_snapshot;
+  const before = item.previous_snapshot;
+  const ch = item.changes || {};
+
+  // movement in packs (fractional when loose pieces were involved)
+  let delta = null;
+  if (after && before && after.totalStock !== undefined && before.totalStock !== undefined) {
+    delta = round2(num(after.totalStock) - num(before.totalStock));
+  } else if (action === "CREATE" && after) {
+    delta = round2(num(after.totalStock));
+  } else if (action === "DELETE" && after) {
+    delta = -round2(num(after.totalStock)); // deleting a batch removes what was left in it
+  }
+
+  let side = null;
+  let label = OTHER_LABELS[action] || action;
+  switch (action) {
+    case "CREATE":
+      side = "in";
+      label = "Stock purchase";
+      break;
+    case "BULK_STOCK":
+      side = delta !== null && delta < 0 ? "out" : "in";
+      label = side === "in" ? "Stock added" : "Stock removed";
+      break;
+    case "REFUND_IN":
+      side = "in";
+      label = "Sales return";
+      break;
+    case "SALE":
+      side = "out";
+      label = "Sale";
+      break;
+    case "DELETE":
+      side = "out";
+      label = "Stock deleted";
+      break;
+    case "PURCHASE_RETURN":
+      side = "out";
+      label = "Purchase return";
+      break;
+    case "STOCK_ADJUSTMENT":
+      if (delta !== null && delta !== 0) {
+        side = delta > 0 ? "in" : "out";
+        label = delta > 0 ? "Adjustment +" : "Adjustment −";
+      }
+      break;
+    default:
+      break;
+  }
+
+  // readable quantity
+  let qty = null;
+  if (action === "SALE" && ch.soldUnits !== undefined) {
+    qty = `${num(ch.soldUnits)} ${ch.unitType === "subUnit" ? "loose" : "pack(s)"}`;
+  } else if (action === "REFUND_IN") {
+    const parts = [];
+    if (num(ch.refundQty) > 0) parts.push(`${num(ch.refundQty)} pack(s)`);
+    if (num(ch.refundSubUnits) > 0) parts.push(`${num(ch.refundSubUnits)} loose`);
+    if (parts.length) qty = parts.join(" + ");
+  }
+  if (!qty && delta !== null && delta !== 0) qty = `${Math.abs(delta)} pack(s)`;
+
+  return {
+    id: item._id,
+    side,
+    label,
+    qty,
+    delta,
+    balance: after?.totalStock !== undefined ? round2(num(after.totalStock)) : null,
+    user: item.performedBy?.username || "Unknown",
+    when: item.createdAt || item.timestamp,
+    reason: item.reason,
+    ref: ch.orderNumber ? `Order ${ch.orderNumber}` : null,
+  };
+};
+
+const Entry = ({ e, tone }) => (
+  <div className="rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 p-3">
+    <div className="flex items-start justify-between gap-2">
+      <span className="font-semibold text-gray-800 dark:text-gray-100">{e.label}</span>
+      {e.qty && (
+        <span className={`font-bold whitespace-nowrap ${tone === "in" ? "text-green-600" : "text-red-600"}`}>
+          {tone === "in" ? "+" : "−"} {e.qty}
+        </span>
+      )}
+    </div>
+    <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+      {fmtDateTime(e.when)} · {e.user}
+      {e.ref ? ` · ${e.ref}` : ""}
+    </div>
+    {e.reason && <div className="text-sm text-gray-600 dark:text-gray-300 mt-1">{e.reason}</div>}
+    {e.balance !== null && (
+      <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+        Stock after: <strong>{e.balance}</strong> pack(s)
+      </div>
+    )}
+  </div>
+);
+
+const Side = ({ title, icon, tone, entries, total }) => {
+  const head =
+    tone === "in"
+      ? "bg-green-50 dark:bg-green-900/30 text-green-700 dark:text-green-300 border-green-200 dark:border-green-800"
+      : "bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 border-red-200 dark:border-red-800";
+  return (
+    <div className="flex flex-col min-w-0">
+      <div className={`flex items-center justify-between rounded-md border px-3 py-2 mb-3 ${head}`}>
+        <span className="font-bold flex items-center gap-2">
+          <i className={`pi ${icon}`} /> {title}
+        </span>
+        <span className="text-sm font-semibold">
+          {entries.length} {entries.length === 1 ? "entry" : "entries"} · {total} pack(s)
+        </span>
+      </div>
+      <div className="flex flex-col gap-2">
+        {entries.length === 0 ? (
+          <div className="rounded-md border border-dashed border-gray-300 dark:border-gray-600 py-6 text-center text-sm text-gray-500 dark:text-gray-400">
+            Nothing here yet
+          </div>
+        ) : (
+          entries.map((e) => <Entry key={e.id} e={e} tone={tone} />)
+        )}
+      </div>
+    </div>
+  );
+};
 
 export const StockHistoryDialog = ({ visible, onHide, stockId, stockData }) => {
-    const { showGlobalToast } = useContext(GlobalToastContext);
+  const { showGlobalToast } = useContext(GlobalToastContext);
+  const { getHistoryByStockId } = useStockHistory();
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(false);
 
-    const [history, setHistory] = useState([]);
-    const [historyCount, setHistoryCount] = useState(0);
-    const [loading, setLoading] = useState(false);
-    const [activeTab, setActiveTab] = useState(0);
+  useEffect(() => {
+    if (!visible || !stockId) return;
+    (async () => {
+      try {
+        setLoading(true);
+        const response = await getHistoryByStockId(stockId, 0, 500);
+        setHistory(response?.history || []);
+      } catch (error) {
+        console.error("Error loading stock history:", error);
+        showGlobalToast({ severity: "error", summary: "Error", detail: "Failed to load stock history", life: 3000 });
+      } finally {
+        setLoading(false);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, stockId]);
 
-    // Pagination and filtering for general history
-    const [first, setFirst] = useState(0);
-    const [rows, setRows] = useState(10);
-    const [globalFilter, setGlobalFilter] = useState("");
-    const [actionFilter, setActionFilter] = useState("");
-    const [startDate, setStartDate] = useState(null);
-    const [endDate, setEndDate] = useState(null);
+  const { ins, outs, others, totalIn, totalOut } = useMemo(() => {
+    const rows = history
+      .map(classify)
+      .sort((a, b) => new Date(b.when) - new Date(a.when));
+    const ins = rows.filter((r) => r.side === "in");
+    const outs = rows.filter((r) => r.side === "out");
+    const others = rows.filter((r) => !r.side);
+    const sum = (list) => round2(list.reduce((a, r) => a + Math.abs(num(r.delta)), 0));
+    return { ins, outs, others, totalIn: sum(ins), totalOut: sum(outs) };
+  }, [history]);
 
-    const { getHistory, getHistoryByStockId, isLoading } = useStockHistory();
+  const header = (
+    <div className="flex flex-wrap items-center gap-2">
+      <i className="pi pi-history text-xl" />
+      <span>Stock History</span>
+      {stockData?.product?.name && <Tag value={stockData.product.name} severity="info" />}
+      {stockData?.batchNumber && <Tag value={`Batch ${stockData.batchNumber}`} severity="secondary" />}
+    </div>
+  );
 
-    // Action type options for dropdown
-    const actionOptions = [
-        { label: "All Actions", value: "" },
-        { label: "Saled", value: "SALE" },
-        { label: "Created", value: "CREATE" },
-        { label: "Updated", value: "UPDATE" },
-        { label: "Stock Adjusted", value: "STOCK_ADJUSTMENT" },
-        { label: "Price Updated", value: "PRICE_UPDATE" },
-        { label: "Expiry Updated", value: "EXPIRY_UPDATE" },
-        { label: "Batch Updated", value: "BATCH_UPDATE" },
-        { label: "Status Changed", value: "STATUS_CHANGE" },
-        { label: "Bulk STOCK", value: "BULK_STOCK" },
-        { label: "Refund", value: "REFUND_IN" },
-        { label: "Deleted", value: "DELETE" },
-    ];
-
-    useEffect(() => {
-        if (visible && stockId) {
-            loadStockHistory();
-        }
-    }, [visible, stockId]);
-
-    const loadStockHistory = async (page = 0, rowsPerPage = 10) => {
-        try {
-            setLoading(true);
-            const response = await getHistoryByStockId(stockId, page, rowsPerPage);
-            setHistory(response?.history || []);
-            setHistoryCount(response?.historyCount || 0);
-        } catch (error) {
-            console.error("Error loading stock history:", error);
-            showGlobalToast({
-                severity: "error",
-                summary: "Error",
-                detail: "Failed to load stock history",
-                life: 3000,
-            });
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const loadAllHistory = async (page = 0, rowsPerPage = 10) => {
-        try {
-            setLoading(true);
-            const startDateStr = startDate ? startDate.toISOString().split('T')[0] : '';
-            const endDateStr = endDate ? endDate.toISOString().split('T')[0] : '';
-
-            const response = await getHistory(
-                page,
-                rowsPerPage,
-                'createdAt',
-                -1,
-                globalFilter,
-                actionFilter,
-                '',
-                startDateStr,
-                endDateStr
-            );
-            setHistory(response?.history || []);
-            setHistoryCount(response?.historyCount || 0);
-        } catch (error) {
-            console.error("Error loading history:", error);
-            showGlobalToast({
-                severity: "error",
-                summary: "Error",
-                detail: "Failed to load history",
-                life: 3000,
-            });
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleTabChange = (e) => {
-        setActiveTab(e.index);
-        setFirst(0);
-        if (e.index === 0 && stockId) {
-            loadStockHistory();
-        } else if (e.index === 1) {
-            loadAllHistory();
-        }
-    };
-
-    const onPageChange = (event) => {
-        const pageIndex = event.first / event.rows;
-        setFirst(event.first);
-        setRows(event.rows);
-
-        if (activeTab === 0) {
-            loadStockHistory(pageIndex, event.rows);
-        } else {
-            loadAllHistory(pageIndex, event.rows);
-        }
-    };
-
-    const applyFilters = () => {
-        setFirst(0);
-        loadAllHistory();
-    };
-
-    const clearFilters = () => {
-        setGlobalFilter("");
-        setActionFilter("");
-        setStartDate(null);
-        setEndDate(null);
-        setFirst(0);
-        loadAllHistory();
-    };
-
-    // Action severity mapping
-    const getActionSeverity = (action) => {
-        const severityMap = {
-            'CREATE': 'success',
-            'UPDATE': 'info',
-            'STOCK_ADJUSTMENT': 'warning',
-            'PRICE_UPDATE': 'info',
-            'EXPIRY_UPDATE': 'warning',
-            'BATCH_UPDATE': 'info',
-            'STATUS_CHANGE': 'warning',
-            'BULK_STOCK': 'warning',
-            'DELETE': 'danger',
-            'REFUND_IN': 'help'
-        };
-        return severityMap[action] || 'info';
-    };
-
-    // Get action icon
-    const getActionIcon = (action) => {
-        const iconMap = {
-            'CREATE': 'pi-plus',
-            'UPDATE': 'pi-pencil',
-            'STOCK_ADJUSTMENT': 'pi-sort-numeric-up-alt',
-            'PRICE_UPDATE': 'pi-dollar',
-            'EXPIRY_UPDATE': 'pi-calendar',
-            'BATCH_UPDATE': 'pi-tag',
-            'STATUS_CHANGE': 'pi-circle',
-            'BULK_STOCK': 'pi-list',
-            'DELETE': 'pi-trash',
-            'REFUND_IN': 'pi-replay',
-        };
-        return iconMap[action] || 'pi-info-circle';
-    };
-
-    const formatDateTime = (dateString) => {
-        return new Date(dateString).toLocaleString('en-US', {
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: true
-        });
-    };
-
-    const actionBodyTemplate = (rowData) => (
-        <Tag
-            value={rowData.action}
-            severity={getActionSeverity(rowData.action)}
-            icon={`pi ${getActionIcon(rowData.action)}`}
-        />
-    );
-
-    const userBodyTemplate = (rowData) => (
-        <div className="flex align-items-center gap-2">
-            <Avatar
-                label={rowData.performedBy?.username?.charAt(0)?.toUpperCase() || 'U'}
-                size="small"
-                shape="circle"
-            />
-            <div>
-                <div className="font-semibold">{rowData.performedBy?.username || 'Unknown'}</div>
-                <div className="text-sm text-muted-color">{rowData.performedBy?.role || ''}</div>
-            </div>
+  return (
+    <Dialog
+      visible={visible}
+      onHide={onHide}
+      header={header}
+      style={{ width: "60rem", maxWidth: "95vw" }}
+      modal
+      draggable={false}
+      dismissableMask
+    >
+      {loading ? (
+        <div className="flex items-center justify-center p-6">
+          <ProgressSpinner style={{ width: "50px", height: "50px" }} />
         </div>
-    );
+      ) : history.length === 0 ? (
+        <div className="text-center p-6 text-gray-500 dark:text-gray-400">
+          <i className="pi pi-info-circle text-4xl" />
+          <p className="mt-2">No history available for this stock item</p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          {/* summary */}
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-md bg-green-50 dark:bg-green-900/30 px-3 py-2">
+              <p className="text-xs text-gray-500 dark:text-gray-400">Total in</p>
+              <p className="font-bold text-green-700 dark:text-green-300">{totalIn} pack(s)</p>
+            </div>
+            <div className="rounded-md bg-red-50 dark:bg-red-900/30 px-3 py-2">
+              <p className="text-xs text-gray-500 dark:text-gray-400">Total out</p>
+              <p className="font-bold text-red-700 dark:text-red-300">{totalOut} pack(s)</p>
+            </div>
+            <div className="rounded-md bg-blue-50 dark:bg-blue-900/30 px-3 py-2">
+              <p className="text-xs text-gray-500 dark:text-gray-400">In stock now</p>
+              <p className="font-bold text-blue-700 dark:text-blue-300">
+                {stockData?.totalStock !== undefined ? round2(num(stockData.totalStock)) : round2(totalIn - totalOut)} pack(s)
+              </p>
+            </div>
+          </div>
 
-    const changesBodyTemplate = (rowData) => {
-        if (!rowData.changes || Object.keys(rowData.changes).length === 0) {
-            return <span className="text-muted-color">No changes</span>;
-        }
+          {/* two sides */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Side title="IN STOCK" icon="pi-arrow-down-left" tone="in" entries={ins} total={totalIn} />
+            <Side title="OUT STOCK" icon="pi-arrow-up-right" tone="out" entries={outs} total={totalOut} />
+          </div>
 
-        const fields = Object.keys(rowData.changes);
-        const shownFields = fields.slice(0, 2);
-        const hiddenFields = fields.slice(2);
-
-        let op; // overlay ref
-
-        const renderDetail = (field, val) => {
-            if (rowData.action === "REFUND_IN") {
-                // Custom handling for refunds
-                if (field === "refundQty" && val > 0) {
-                    return <div key={field}>Refunded: <strong>{val}</strong> pack(s)</div>;
-                }
-                if (field === "refundSubUnits" && val > 0) {
-                    return <div key={field}>Refunded: <strong>{val}</strong> piece(s)</div>;
-                }
-                if (field === "batchNumber" || field === "unitType") {
-                    return <div key={field}>{field}: <strong>{val}</strong></div>;
-                }
-                return null;
-            }
-
-            // Default: old → new
-            if (val && typeof val === "object" && "old" in val && "new" in val) {
-                return (
-                    <div key={field}>
-                        {field}: <span className="line-through text-red-500">{val.old ?? "N/A"}</span> →{" "}
-                        <span className="text-green-600">{val.new ?? "N/A"}</span>
-                    </div>
-                );
-            }
-            return <div key={field}>{field}: {String(val)}</div>;
-        };
-
-        return (
-            <div className="flex flex-wrap gap-1">
-                {/* Always show count badge */}
-                <Badge value={`${fields.length} changes`} severity="info" />
-
-                {/* Show up to 2 tags */}
-                {shownFields.map((field) => (
-                    <Chip key={field} label={field} className="text-xs" />
+          {/* edits that do not move stock */}
+          {others.length > 0 && (
+            <details className="rounded-md border border-gray-200 dark:border-gray-600 px-3 py-2">
+              <summary className="cursor-pointer font-semibold text-gray-700 dark:text-gray-200">
+                Other updates ({others.length}) <span className="font-normal text-xs text-gray-500">- price, expiry, batch, status</span>
+              </summary>
+              <ul className="mt-2 flex flex-col gap-1 text-sm text-gray-600 dark:text-gray-300">
+                {others.map((o) => (
+                  <li key={o.id}>
+                    <strong>{o.label}</strong> · {fmtDateTime(o.when)} · {o.user}
+                    {o.reason ? ` · ${o.reason}` : ""}
+                  </li>
                 ))}
-
-                {/* Show "+N more" as clickable chip */}
-                {hiddenFields.length > 0 && (
-                    <>
-                        <Chip
-                            label={`+${hiddenFields.length} more`}
-                            className="text-xs cursor-pointer"
-                            onClick={(e) => op.toggle(e)}
-                        />
-                        <OverlayPanel ref={(el) => (op = el)}>
-                            <div className="text-sm space-y-1">
-                                {hiddenFields.map((field) =>
-                                    renderDetail(field, rowData.changes[field])
-                                )}
-                            </div>
-                        </OverlayPanel>
-                    </>
-                )}
-            </div>
-        );
-    };
-
-    const timelineItemTemplate = (item) => {
-        const { action, changes = {}, stock_snapshot } = item;
-
-        return (
-            <Card className="mb-3 text-start">
-                <div className="flex justify-content-between align-items-start mb-2">
-                    <div className="flex align-items-center gap-2">
-                        <Tag
-                            value={action}
-                            severity={getActionSeverity(action)}
-                            icon={`pi ${getActionIcon(action)}`}
-                        />
-                        <span className="font-semibold">{item.performedBy?.username || "Unknown User"}</span>
-                    </div>
-                    <small className="text-muted-color">{formatDateTime(item.createdAt)}</small>
-                </div>
-
-                {/* Reason */}
-                {item.reason && (
-                    <div className="mb-2">
-                        <strong>Reason:</strong> {item.reason}
-                    </div>
-                )}
-
-                {/* Changes */}
-                {changes && Object.keys(changes).length > 0 && (
-                    <div className="mt-2">
-                        <strong>Details:</strong>
-                        <div className="grid mt-1">
-                            {action === "REFUND_IN" ? (
-                                <div className="col-12 mb-1">
-                                    <div className="p-3 border-round bg-blue-50">
-                                        {/* Product name */}
-                                        <div className="font-semibold text-blue-800 mb-1">
-                                            {stock_snapshot?.product?.name || "Unknown Product"}
-                                        </div>
-
-                                        {/* Quantity refunded */}
-                                        {changes.refundQty > 0 && (
-                                            <div className="text-sm">
-                                                Refunded:{" "}
-                                                <span className="font-semibold text-blue-700">
-                                                    {changes.refundQty}
-                                                </span>{" "}
-                                                pack(s)
-                                            </div>
-                                        )}
-                                        {changes.refundSubUnits > 0 && (
-                                            <div className="text-sm">
-                                                Refunded:{" "}
-                                                <span className="font-semibold text-blue-700">
-                                                    {changes.refundSubUnits}
-                                                </span>{" "}
-                                                piece(s)
-                                            </div>
-                                        )}
-
-                                        {/* Batch & unit type */}
-                                        <div className="text-xs text-gray-600 mt-1">
-                                            Batch: <span className="font-medium">{changes.batchNumber || "N/A"}</span>
-                                            {" | "}
-                                            Unit Type: <span className="font-medium">{changes.unitType || "N/A"}</span>
-                                        </div>
-                                    </div>
-                                </div>
-                            ) : (
-                                // Default renderer for non-refund changes
-                                Object.entries(changes).map(([field, val]) => {
-                                    if (val && typeof val === "object" && "old" in val && "new" in val) {
-                                        return (
-                                            <div key={field} className="col-6 mb-1">
-                                                <div className="p-2 border-round bg-gray-50">
-                                                    <div className="font-semibold text-sm">{field}</div>
-                                                    <div className="text-xs">
-                                                        <span className="text-red-500">{val.old ?? "N/A"}</span>
-                                                        <span className="mx-1">→</span>
-                                                        <span className="text-green-600">{val.new ?? "N/A"}</span>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        );
-                                    }
-                                    return null;
-                                })
-                            )}
-                        </div>
-                    </div>
-                )}
-            </Card>
-        );
-    };
-
-    const renderFilterSection = () => (
-        <div className="grid grid-cols-12 mb-3 gap-4">
-            {/* First Row */}
-            <div className="col-span-2">
-                <InputText
-                    value={globalFilter}
-                    onChange={(e) => setGlobalFilter(e.target.value)}
-                    placeholder="Search..."
-                    className="w-full"
-                />
-            </div>
-            <div className="col-span-2">
-                <Dropdown
-                    value={actionFilter}
-                    onChange={(e) => setActionFilter(e.value)}
-                    options={actionOptions}
-                    placeholder="Filter by Action"
-                    className="w-full"
-                />
-            </div>
-
-            {/* Second Row */}
-            <div className="col-span-2">
-                <Calendar
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.value)}
-                    placeholder="Start Date"
-                    className="w-full"
-                    showButtonBar
-                />
-            </div>
-            <div className="col-span-2">
-                <Calendar
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.value)}
-                    placeholder="End Date"
-                    className="w-full"
-                    showButtonBar
-                />
-            </div>
-
-            {/* Last Row - Buttons */}
-            <div className="col-span-4 flex gap-2 justify-content-center">
-                <Button
-                    label="Apply"
-                    icon="pi pi-filter"
-                    size="small"
-                    onClick={applyFilters}
-                />
-                <Button
-                    label="Clear"
-                    icon="pi pi-filter-slash"
-                    size="small"
-                    severity="secondary"
-                    onClick={clearFilters}
-                />
-            </div>
+              </ul>
+            </details>
+          )}
         </div>
-    );
-
-    const dialogHeader = (
-        <div className="flex align-items-center gap-2">
-            <i className="pi pi-history text-xl"></i>
-            <span>Stock History</span>
-            {stockData && (
-                <Chip label={stockData.product?.name || 'Unknown Product'} />
-            )}
-        </div>
-    );
-
-    return (
-        <Dialog
-            visible={visible}
-            onHide={onHide}
-            header={dialogHeader}
-            style={{ width: '95vw', height: '95vh' }}
-            maximizable
-            modal
-            className="p-fluid"
-            position="top"
-            draggable={false}
-        >
-            {loading && (
-                <div className="flex align-items-center justify-content-center p-4">
-                    <ProgressSpinner size="50" />
-                </div>
-            )}
-
-                {/* Timeline View for specific stock */}
-            
-                        {history.length > 0 ? (
-                            <Timeline
-                                value={history}
-                                content={timelineItemTemplate}
-                                align="alternate"
-                                className="custom-timeline"
-                            />
-                        ) : (
-                            <div className="text-center p-4">
-                                <i className="pi pi-info-circle text-4xl text-muted-color"></i>
-                                <p className="text-muted-color mt-2">No history available for this stock item</p>
-                            </div>
-                        )}
-        </Dialog>
-    );
+      )}
+    </Dialog>
+  );
 };
