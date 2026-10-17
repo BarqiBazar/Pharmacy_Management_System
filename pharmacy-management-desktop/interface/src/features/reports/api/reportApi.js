@@ -5,6 +5,10 @@ import { apiClient } from "../../../utils/api/apiClient";
  * Reports API service
  */
 export const reportApi = {
+    getStockValuation: async () => {
+        const res = await apiClient.get("stock/valuation");
+        return res?.data;
+    },
     getPeriodSummary: async (period, date) => {
         const res = await apiClient.get(`reports/period-summary?period=${period}&date=${date}`);
         return res?.data;

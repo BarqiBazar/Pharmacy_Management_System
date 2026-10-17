@@ -116,12 +116,25 @@ const fmtLong = (iso) =>
 export default function DailySummary({ period = "daily" }) {
   const cfg = PERIODS[period] || PERIODS.daily;
   const isOverall = period === "overall";
-  const { getPeriodSummary } = useReports();
+  const { getPeriodSummary, getStockValuation } = useReports();
   const { settings } = useSettings();
   const [date, setDate] = useState(startOfToday);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [view, setView] = useState("sold"); // "sold" | "added"
+  const [valuation, setValuation] = useState(null); // current stock valuation (daily tab only)
+
+  useEffect(() => {
+    if (period !== "daily") return;
+    (async () => {
+      try {
+        setValuation(await getStockValuation());
+      } catch (e) {
+        console.error("Error loading stock valuation:", e);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period]);
 
   useEffect(() => {
     let cancelled = false;
@@ -197,6 +210,21 @@ export default function DailySummary({ period = "daily" }) {
           ],
           foot: ["Net profit", pkr(data.profit?.netProfit)],
         },
+        ...(period === "daily" && valuation
+          ? [
+              {
+                title: "Stock Valuation (current stock)",
+                columns: [{ header: "Item" }, { header: "Value", align: "right" }],
+                rows: [
+                  ["Stock value (at cost)", pkr(valuation.totalCostValue)],
+                  ["Retail value", pkr(valuation.totalRetailValue)],
+                  ["Potential profit", pkr(valuation.potentialProfit)],
+                  ["SKUs", num(valuation.skuCount ?? 0)],
+                  ["Batches", num(valuation.batchCount ?? 0)],
+                ],
+              },
+            ]
+          : []),
         {
           title: "Inventory Sold",
           columns: [
@@ -332,6 +360,23 @@ export default function DailySummary({ period = "daily" }) {
           onClick={() => setView("added")}
         />
       </div>
+
+      {/* Stock valuation (daily tab only) - current stock, not tied to the selected day */}
+      {period === "daily" && (
+        <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+            <h5 className="text-lg font-semibold">Stock Valuation</h5>
+            <span className="text-xs text-gray-500 dark:text-gray-400">Current stock on hand, as of now</span>
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <Mini label="Stock value (at cost)" value={currency(valuation?.totalCostValue)} />
+            <Mini label="Retail value" value={currency(valuation?.totalRetailValue)} />
+            <Mini label="Potential profit" value={currency(valuation?.potentialProfit)} />
+            <Mini label="SKUs" value={valuation?.skuCount ?? 0} />
+            <Mini label="Batches" value={valuation?.batchCount ?? 0} />
+          </div>
+        </div>
+      )}
 
       {/* Detail panel */}
       <div className="bg-white dark:bg-gray-800 shadow rounded-lg p-4">

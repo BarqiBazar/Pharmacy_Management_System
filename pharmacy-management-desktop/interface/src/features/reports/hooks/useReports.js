@@ -64,12 +64,14 @@ export const useReports = () => {
         }
     };
 
+    const getStockValuation = async () => reportApi.getStockValuation();
     const getDailySummary = async (date) => reportApi.getDailySummary(date);
     const getPeriodSummary = async (period, date) => reportApi.getPeriodSummary(period, date);
 
     return {
         isLoading,
         getDailySummary,
+        getStockValuation,
         getPeriodSummary,
         // sales
         getSalesSummary,
