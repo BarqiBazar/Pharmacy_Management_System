@@ -9,10 +9,12 @@ import { useReports } from "../hooks/useReports";
 import { useSettings } from "@/hooks/useSettings";
 import { exportReportToPdf, storeFromSettings, pkr, num } from "@/utils/reportExport";
 
-const currency = (n) =>
-  new Intl.NumberFormat("en-PK", { style: "currency", currency: "PKR" }).format(
-    Number.isFinite(Number(n)) ? Number(n) : 0
-  );
+const currency = (n) => {
+  const v = Number.isFinite(Number(n)) ? Number(n) : 0;
+  // absurdly large values (usually a wrongly typed price) stay readable instead of 25 digits
+  if (Math.abs(v) >= 1e12) return `Rs ${v.toExponential(2).replace("e+", " × 10^")}`;
+  return new Intl.NumberFormat("en-PK", { style: "currency", currency: "PKR" }).format(v);
+};
 
 const toYMD = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -145,7 +147,7 @@ export default function DailySummary({ period = "daily" }) {
   const [date, setDate] = useState(startOfToday);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [view, setView] = useState("sold"); // "sold" | "added"
+  const [view, setView] = useState("flow"); // "flow" | "sold" | "added" | "valuation"
   const [valuation, setValuation] = useState(null); // current stock valuation (daily tab only)
 
   useEffect(() => {
@@ -420,7 +422,7 @@ export default function DailySummary({ period = "daily" }) {
           value={currency(sold?.totalRevenue)}
           sub={`${sold?.items ?? 0} items · cost ${currency(sold?.totalCost)}`}
           active={view === "sold"}
-          hint="Click for details"
+          hint="Click to view items"
           onClick={() => setView("sold")}
         />
         <StatCard
@@ -430,13 +432,40 @@ export default function DailySummary({ period = "daily" }) {
           value={currency(added?.totalCost)}
           sub={`${added?.items ?? 0} batches · retail ${currency(added?.totalRetailValue)}`}
           active={view === "added"}
-          hint="Click for details"
+          hint="Click to view items"
           onClick={() => setView("added")}
         />
       </div>
 
+      {/* Section switcher: one clear section at a time instead of a long page */}
+      <div className="flex gap-2 overflow-x-auto pb-1">
+        {[
+          ["flow", "Stock Flow", "pi-arrows-v", "How stock moved"],
+          ["sold", "Inventory Sold", "pi-box", `${sold?.items ?? 0} items`],
+          ["added", "Inventory Added", "pi-download", `${added?.items ?? 0} batches`],
+          ...(period === "daily" ? [["valuation", "Stock Valuation", "pi-wallet", "Worth now"]] : []),
+        ].map(([key, label, icon, sub]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setView(key)}
+            className={`flex items-center gap-2 whitespace-nowrap rounded-lg border px-4 py-2 text-left transition ${
+              view === key
+                ? "border-blue-600 bg-blue-600 text-white shadow"
+                : "border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:border-blue-500"
+            }`}
+          >
+            <i className={`pi ${icon} text-lg`} />
+            <span className="leading-tight">
+              <span className="block font-semibold text-sm">{label}</span>
+              <span className={`block text-xs ${view === key ? "text-blue-100" : "text-gray-500 dark:text-gray-400"}`}>{sub}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+
       {/* Stock flow: how the stock moved during the period */}
-      {data?.stockFlow && (
+      {view === "flow" && data?.stockFlow && (
         <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
             <h5 className="text-lg font-semibold">Stock Flow</h5>
@@ -490,12 +519,15 @@ export default function DailySummary({ period = "daily" }) {
       )}
 
       {/* Stock valuation (daily tab only) - current stock, not tied to the selected day */}
-      {period === "daily" && (
+      {period === "daily" && view === "valuation" && (
         <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
             <h5 className="text-lg font-semibold">Stock Valuation</h5>
             <span className="text-xs text-gray-500 dark:text-gray-400">Current stock on hand, as of now</span>
           </div>
+          <p className="text-sm text-gray-600 dark:text-gray-300 mb-3">
+            What all the stock on your shelves is worth right now: at what it cost you, at the price you sell it for, and the profit you would make by selling it all.
+          </p>
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             <Mini label="Stock value (at cost)" value={currency(valuation?.totalCostValue)} />
             <Mini label="Retail value" value={currency(valuation?.totalRetailValue)} />
@@ -507,6 +539,7 @@ export default function DailySummary({ period = "daily" }) {
       )}
 
       {/* Detail panel */}
+      {(view === "sold" || view === "added") && (
       <div className="bg-white dark:bg-gray-800 shadow rounded-lg p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h5 className="text-lg font-semibold">
@@ -530,6 +563,12 @@ export default function DailySummary({ period = "daily" }) {
             ))}
           </div>
         </div>
+
+        <p className="text-sm text-gray-600 dark:text-gray-300 mb-3">
+          {view === "sold"
+            ? "Everything sold in this period: what it cost you, what you earned and how much profit each item made."
+            : "New stock batches received in this period and what they cost you."}
+        </p>
 
         {view === "sold" ? (
           <>
@@ -615,6 +654,7 @@ export default function DailySummary({ period = "daily" }) {
           </>
         )}
       </div>
+      )}
     </div>
   );
 }
