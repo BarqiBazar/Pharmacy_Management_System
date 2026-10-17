@@ -9,6 +9,7 @@ import { useStock } from "../hooks/useStock";
 import { useDistributor } from "@/features/distributor/hooks/useDistributor";
 import { useProduct } from "@/features/products/hooks/useProduct";
 import { GlobalToastContext } from "@/providers/GlobalToastProvider";
+import { parseScan } from "@/utils/scanParser";
 
 /**
  * StockForm component that handles both creation and editing.
@@ -350,6 +351,80 @@ export const StockForm = ({
     setFormData({ ...formData, [field]: e.target.value });
   };
 
+  /**
+   * Scanner support: a scanned pack code (GS1 text such as
+   * "…10<batch>17<YYMMDD>240<name…>Rs.<price>") fills batch number, expiry date and retail
+   * price (and picks the product when its barcode matches). Every field stays editable.
+   */
+  const applyScan = (raw) => {
+    const text = String(raw ?? "").trim();
+    if (!text) return;
+    const scan = parseScan(text);
+
+    // always keep the scanned text in both code fields
+    setFormData((prev) => ({ ...prev, barcode: text, qrCode: text }));
+    if (!scan.recognized) return;
+
+    setFormData((prev) => {
+      const next = { ...prev };
+      if (scan.batch) next.batchNumber = scan.batch;
+      if (scan.expiryDate) next.expiryDate = scan.expiryDate;
+      // pick the product only when none is chosen yet and a product barcode matches
+      if (!prev.product_id && mode === "create") {
+        const hit = (products || []).find(
+          (p) => p.barcode && (text.includes(p.barcode) || (scan.gtin && p.barcode.includes(scan.gtin)))
+        );
+        if (hit) next.product_id = hit._id;
+      }
+      return next;
+    });
+    if (scan.price !== null) handleRetailChange(scan.price);
+
+    const filled = [
+      scan.batch && `Batch ${scan.batch}`,
+      scan.expiryDate && `Expiry ${scan.expiryDate.toLocaleDateString("en-CA")}`,
+      scan.price !== null && `Price Rs ${scan.price}`,
+    ].filter(Boolean);
+    showGlobalToast({
+      severity: "success",
+      summary: "Scan read",
+      detail: filled.join(" · "),
+      life: 3000,
+    });
+    if (!scan.expiryDate) {
+      showGlobalToast({
+        severity: "warn",
+        summary: "Expiry date missing",
+        detail: "The scan has no expiry date - please enter it.",
+        life: 4000,
+      });
+    } else if (scan.expiryDate < new Date(new Date().setHours(0, 0, 0, 0))) {
+      showGlobalToast({
+        severity: "warn",
+        summary: "Expired product",
+        detail: "The scanned expiry date is in the past.",
+        life: 4000,
+      });
+    }
+  };
+
+  const onCodeKeyDown = (e, field) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      applyScan(e.target.value);
+      return;
+    }
+    handleInputChange(e, field);
+  };
+
+  const onCodePaste = (e) => {
+    const pasted = e.clipboardData?.getData("text");
+    if (pasted && /^01\d{14}/.test(pasted.trim())) {
+      e.preventDefault();
+      applyScan(pasted);
+    }
+  };
+
   const handleNumberChange = (e, field) => {
     setFormData({ ...formData, [field]: e.value });
   };
@@ -677,11 +752,13 @@ export const StockForm = ({
             <InputText
               id="barcode"
               type="text"
-              placeholder="Barcode"
+              placeholder="Click here and scan the pack"
               className="w-full p-inputtext-sm"
               value={formData.barcode}
               onChange={(e) => handleInputChange(e, "barcode")}
-              onKeyDown={(e) => handleInputChange(e, "barcode")}
+              onKeyDown={(e) => onCodeKeyDown(e, "barcode")}
+              onPaste={onCodePaste}
+              autoFocus={mode === "create"}
             />
           </div>
           {/* QR Code */}
@@ -696,7 +773,8 @@ export const StockForm = ({
               className="w-full p-inputtext-sm"
               value={formData.qrCode}
               onChange={(e) => handleInputChange(e, "qrCode")}
-              onKeyDown={(e) => handleInputChange(e, "qrCode")}
+              onKeyDown={(e) => onCodeKeyDown(e, "qrCode")}
+              onPaste={onCodePaste}
             />
           </div>
           {/* Purchase Price (editable + suggested) */}
