@@ -4,9 +4,13 @@ const { v4: uuid } = require("uuid");
 
 const createCategory = async (req, res) => {
   try {
+    // A nameless category would break the category list/search, so it is rejected up front
+    if (!String(req.body.categoryName ?? "").trim()) {
+      return res.status(400).json({ message: "Category name is required" });
+    }
     const newCategory = {
       _id: uuid(),
-      name: req.body.categoryName,
+      name: String(req.body.categoryName).trim(),
       productCount: 0,
       createdBy: req.user._id,
       createdAt: new Date().toISOString(),
@@ -71,7 +75,7 @@ const getCategories = async (req, res) => {
     if (filter) {
       categories = categories.filter(
         (category) =>
-          category.name.toLowerCase().includes(filter) ||
+          (category.name || "").toLowerCase().includes(filter) ||
           category.productCount.toString().includes(filter)
       );
     }

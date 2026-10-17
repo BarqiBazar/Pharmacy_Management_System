@@ -31,7 +31,7 @@ export const createApiClient = async () => {
         api.interceptors.response.use(
             (res) => res,
             (error) => {
-                if (error?.response?.status === 401 && !/login|register|validate/i.test(error?.config?.url || '')) {
+                if (error?.response?.status === 401 && !!error?.config?.headers?.Authorization && !/login|register|validate/i.test(error?.config?.url || '')) {
                     emitSessionExpired();
                 }
                 return Promise.reject(error);

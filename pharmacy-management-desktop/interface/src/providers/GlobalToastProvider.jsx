@@ -21,11 +21,16 @@ const GlobalToastProvider = ({ children }) => {
   useEffect(() => {
     const onExpired = async () => {
       if (sessionToastOpen.current) return;
-      sessionToastOpen.current = true;
       let role;
+      let hadSession = false;
       try {
-        role = (await window.electronAPI?.getUserData?.())?.role;
+        const u = await window.electronAPI?.getUserData?.();
+        role = u?.role;
+        hadSession = !!u?.token;
       } catch { /* ignore */ }
+      // not logged in (e.g. the login page itself) -> there is no session to end
+      if (!hadSession) return;
+      sessionToastOpen.current = true;
       try {
         clearAuthCache();
         await window.electronAPI?.deleteUserData?.();

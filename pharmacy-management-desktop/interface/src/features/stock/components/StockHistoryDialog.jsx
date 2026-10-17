@@ -87,7 +87,11 @@ const classify = (item) => {
   // readable quantity
   let qty = null;
   if (action === "SALE" && ch.soldUnits !== undefined) {
-    qty = `${num(ch.soldUnits)} ${ch.unitType === "subUnit" ? "loose" : "pack(s)"}`;
+    // soldUnits is in packs; for loose sales the piece count is in soldPacking
+    qty =
+      ch.unitType === "subUnit"
+        ? `${num(ch.soldPacking ?? ch.soldUnits)} loose`
+        : `${num(ch.soldUnits)} pack(s)`;
   } else if (action === "REFUND_IN") {
     const parts = [];
     if (num(ch.refundQty) > 0) parts.push(`${num(ch.refundQty)} pack(s)`);
