@@ -219,8 +219,11 @@ const createTransaction = async (req, res) => {
         stockEntry.status = "OUT_OF_STOCK";
       }
 
-      // Persist stock change
-      await dbStock.put(stockEntry);
+      // Persist stock change. Keep the new revision on the shared in-memory doc: a pack line and
+      // a loose line of the same batch update the same document, and a stale _rev caused
+      // "Document update conflict".
+      const stockPut = await dbStock.put(stockEntry);
+      stockEntry._rev = stockPut.rev;
 
       // Enrich/snapshot line item with frozen values (receipt)
       const lineRetail = Number(stockEntry.retailPrice || item.retailPrice || 0);
