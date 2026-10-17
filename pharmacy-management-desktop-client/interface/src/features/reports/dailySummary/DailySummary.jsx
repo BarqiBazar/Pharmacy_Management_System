@@ -233,9 +233,9 @@ export default function DailySummary({ period = "daily" }) {
                   };
                   return [
                     ["Opening stock (start of period)", num(f.opening.packs), pkr(f.opening.cost), pkr(f.opening.retail), num(f.opening.packs), pkr(f.opening.cost)],
-                    ["- Sold to customers", num(f.sold.packs), pkr(f.sold.cost), pkr(f.sold.retail), ...after(-1, f.sold)],
                     ["+ Added (restock / purchase)", num(f.added.packs), pkr(f.added.cost), pkr(f.added.retail), ...after(1, f.added)],
                     ["+ Returned by customers", num(f.returns.packs), pkr(f.returns.cost), pkr(f.returns.retail), ...after(1, f.returns)],
+                    ["- Sold to customers", num(f.sold.packs), pkr(f.sold.cost), pkr(f.sold.retail), ...after(-1, f.sold)],
                     ["- Adjusted / removed", num(f.otherOut.packs), pkr(f.otherOut.cost), pkr(f.otherOut.retail), ...after(-1, f.otherOut)],
                   ];
                 })(),
@@ -461,9 +461,9 @@ export default function DailySummary({ period = "daily" }) {
           </div>
           <p className="text-sm text-gray-600 dark:text-gray-300 mb-3">
             Started with <strong>{data.stockFlow.opening.packs}</strong> pack(s)
-            {data.stockFlow.sold.packs > 0 && <>, sold <strong>{data.stockFlow.sold.packs}</strong></>}
             {data.stockFlow.added.packs > 0 && <>, added <strong>{data.stockFlow.added.packs}</strong></>}
             {data.stockFlow.returns.packs > 0 && <>, got back <strong>{data.stockFlow.returns.packs}</strong> returned</>}
+            {data.stockFlow.sold.packs > 0 && <>, sold <strong>{data.stockFlow.sold.packs}</strong></>}
             {data.stockFlow.otherOut.packs > 0 && <>, removed/adjusted <strong>{data.stockFlow.otherOut.packs}</strong></>}
             {" "}→ now <strong>{data.stockFlow.closing.packs}</strong> pack(s) worth <strong>{currency(data.stockFlow.closing.cost)}</strong>.
           </p>
@@ -472,11 +472,11 @@ export default function DailySummary({ period = "daily" }) {
             const f = data.stockFlow;
             const steps = [
               { key: "opening", sign: "", label: "Opening stock", note: "Stock you had at the start", d: f.opening, tone: "gray" },
-              { key: "sold", sign: "−", label: "Sold", note: "Sold to customers", d: f.sold, tone: "red" },
               { key: "added", sign: "+", label: "Added", note: "Restocked or newly purchased", d: f.added, tone: "green" },
               ...(f.returns.packs > 0
                 ? [{ key: "returns", sign: "+", label: "Returned by customers", note: "Sales returns put back on the shelf", d: f.returns, tone: "green" }]
                 : []),
+              { key: "sold", sign: "−", label: "Sold", note: "Sold to customers", d: f.sold, tone: "red" },
               ...(f.otherOut.packs > 0
                 ? [{ key: "otherOut", sign: "−", label: "Adjusted / removed", note: "Reduced by a stock edit or a deleted batch", d: f.otherOut, tone: "amber" }]
                 : []),
