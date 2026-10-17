@@ -70,6 +70,13 @@ const Mini = ({ label, value }) => (
   </div>
 );
 
+const EmptyState = ({ icon, text }) => (
+  <div className="flex items-center justify-center gap-3 rounded-md border border-dashed border-gray-300 dark:border-gray-600 py-5 text-gray-500 dark:text-gray-400">
+    <i className={`pi ${icon} text-xl`} />
+    <span>{text}</span>
+  </div>
+);
+
 const ShareBar = ({ pct, color }) => (
   <div className="flex items-center gap-2" style={{ minWidth: "7rem" }}>
     <div className="flex-1 h-2 rounded bg-gray-200 dark:bg-gray-700 overflow-hidden">
@@ -353,77 +360,85 @@ export default function DailySummary({ period = "daily" }) {
 
         {view === "sold" ? (
           <>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
               <Mini label="Items sold" value={sold?.items ?? 0} />
               <Mini label="Quantity" value={soldQty} />
               <Mini label="Sales amount" value={currency(sold?.totalRevenue)} />
               <Mini label="Profit margin" value={`${soldMargin.toFixed(1)}%`} />
             </div>
+            {(sold?.rows || []).length === 0 && !loading ? (
+              <EmptyState icon="pi-inbox" text="Nothing was sold in this period" />
+            ) : (
             <DataTable
-              value={sold?.rows || []}
-              size="small"
-              stripedRows
-              paginator
-              rows={10}
-              rowsPerPageOptions={[10, 25, 50]}
-              loading={loading}
-              emptyMessage="Nothing was sold in this period"
-              sortField="revenue"
-              sortOrder={-1}
-            >
-              <Column header="#" body={(_, o) => o.rowIndex + 1} style={{ width: "3rem" }} />
-              <Column field="product" header="Product" sortable bodyClassName="font-medium" />
-              <Column field="batchNumber" header="Batch" />
-              <Column field="unit" header="Sold as" body={(r) => <Tag value={r.unit} severity={r.unit === "Pack" ? "info" : "warning"} />} />
-              <Column field="quantity" header="Qty" sortable />
-              <Column field="cost" header="Cost" sortable body={(r) => currency(r.cost)} />
-              <Column field="revenue" header="Sale Amount" sortable bodyClassName="font-semibold" body={(r) => currency(r.revenue)} />
-              <Column
-                header="Profit"
-                body={(r) => {
-                  const p = r.revenue - r.cost;
-                  return <span className={p < 0 ? "text-red-600" : p > 0 ? "text-green-600" : ""}>{currency(p)}</span>;
-                }}
-              />
-              <Column
-                header="Share of sales"
-                body={(r) => <ShareBar pct={sold?.totalRevenue ? (r.revenue / sold.totalRevenue) * 100 : 0} color="bg-orange-500" />}
-              />
-            </DataTable>
+                value={sold?.rows || []}
+                size="small"
+                stripedRows
+                paginator
+                rows={10}
+                rowsPerPageOptions={[10, 25, 50]}
+                loading={loading}
+                emptyMessage="Nothing was sold in this period"
+                sortField="revenue"
+                sortOrder={-1}
+              >
+                <Column header="#" body={(_, o) => o.rowIndex + 1} style={{ width: "3rem" }} />
+                <Column field="product" header="Product" sortable bodyClassName="font-medium" />
+                <Column field="batchNumber" header="Batch" />
+                <Column field="unit" header="Sold as" body={(r) => <Tag value={r.unit} severity={r.unit === "Pack" ? "info" : "warning"} />} />
+                <Column field="quantity" header="Qty" sortable />
+                <Column field="cost" header="Cost" sortable body={(r) => currency(r.cost)} />
+                <Column field="revenue" header="Sale Amount" sortable bodyClassName="font-semibold" body={(r) => currency(r.revenue)} />
+                <Column
+                  header="Profit"
+                  body={(r) => {
+                    const p = r.revenue - r.cost;
+                    return <span className={p < 0 ? "text-red-600" : p > 0 ? "text-green-600" : ""}>{currency(p)}</span>;
+                  }}
+                />
+                <Column
+                  header="Share of sales"
+                  body={(r) => <ShareBar pct={sold?.totalRevenue ? (r.revenue / sold.totalRevenue) * 100 : 0} color="bg-orange-500" />}
+                />
+              </DataTable>
+            )}
           </>
         ) : (
           <>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
               <Mini label="Batches added" value={added?.items ?? 0} />
               <Mini label="Packs received" value={addedQty} />
               <Mini label="Total cost" value={currency(added?.totalCost)} />
               <Mini label="Expected margin" value={`${addedMargin.toFixed(1)}%`} />
             </div>
+            {(added?.rows || []).length === 0 && !loading ? (
+              <EmptyState icon="pi-inbox" text="No stock was added in this period" />
+            ) : (
             <DataTable
-              value={added?.rows || []}
-              size="small"
-              stripedRows
-              paginator
-              rows={10}
-              rowsPerPageOptions={[10, 25, 50]}
-              loading={loading}
-              emptyMessage="No stock was added in this period"
-              sortField="cost"
-              sortOrder={-1}
-            >
-              <Column header="#" body={(_, o) => o.rowIndex + 1} style={{ width: "3rem" }} />
-              <Column field="product" header="Product" sortable bodyClassName="font-medium" />
-              <Column field="batchNumber" header="Batch" />
-              <Column field="distributor" header="Supplier" body={(r) => r.distributor || "—"} />
-              <Column field="quantity" header="Packs" sortable />
-              <Column field="purchasePrice" header="Unit Cost" body={(r) => currency(r.purchasePrice)} />
-              <Column field="cost" header="Total Cost" sortable bodyClassName="font-semibold" body={(r) => currency(r.cost)} />
-              <Column field="retailValue" header="Retail Value" body={(r) => currency(r.retailValue)} />
-              <Column
-                header="Share of purchase"
-                body={(r) => <ShareBar pct={added?.totalCost ? (r.cost / added.totalCost) * 100 : 0} color="bg-purple-500" />}
-              />
-            </DataTable>
+                value={added?.rows || []}
+                size="small"
+                stripedRows
+                paginator
+                rows={10}
+                rowsPerPageOptions={[10, 25, 50]}
+                loading={loading}
+                emptyMessage="No stock was added in this period"
+                sortField="cost"
+                sortOrder={-1}
+              >
+                <Column header="#" body={(_, o) => o.rowIndex + 1} style={{ width: "3rem" }} />
+                <Column field="product" header="Product" sortable bodyClassName="font-medium" />
+                <Column field="batchNumber" header="Batch" />
+                <Column field="distributor" header="Supplier" body={(r) => r.distributor || "—"} />
+                <Column field="quantity" header="Packs" sortable />
+                <Column field="purchasePrice" header="Unit Cost" body={(r) => currency(r.purchasePrice)} />
+                <Column field="cost" header="Total Cost" sortable bodyClassName="font-semibold" body={(r) => currency(r.cost)} />
+                <Column field="retailValue" header="Retail Value" body={(r) => currency(r.retailValue)} />
+                <Column
+                  header="Share of purchase"
+                  body={(r) => <ShareBar pct={added?.totalCost ? (r.cost / added.totalCost) * 100 : 0} color="bg-purple-500" />}
+                />
+              </DataTable>
+            )}
           </>
         )}
       </div>
