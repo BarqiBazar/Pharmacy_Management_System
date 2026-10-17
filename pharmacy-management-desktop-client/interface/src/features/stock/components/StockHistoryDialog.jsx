@@ -7,15 +7,17 @@ import { useStockHistory } from "../hooks/useStock";
 import { GlobalToastContext } from "@/providers/GlobalToastProvider";
 
 /**
- * Stock history for ONE stock batch, split into two simple sides:
- *   IN STOCK  (left)  - stock purchase / added, sales return, adjustment +
- *   OUT STOCK (right) - sale, purchase return, adjustment -
- * Price / expiry / batch / status edits do not move stock, so they sit in a small
- * "Other updates" list underneath.
+ * Stock history for ONE stock batch.
+ *  - "In / Out" view: IN STOCK (left) and OUT STOCK (right), newest first.
+ *  - "Timeline" view: everything in order (oldest first) with the stock left after each step.
+ * Sale lines of the same order are merged ("1 pack + 5 loose"), boilerplate reasons are hidden
+ * and every entry shows how the stock moved (before -> after).
+ * Price / expiry / batch / status edits do not move stock, so they sit in "Other updates".
  */
 
 const num = (v) => Number(v) || 0;
 const round2 = (v) => Math.round(v * 100) / 100;
+const packsText = (v) => `${round2(v)} pack${Math.abs(round2(v)) === 1 ? "" : "s"}`;
 
 const fmtDateTime = (d) =>
   new Date(d).toLocaleString("en-GB", {
@@ -30,33 +32,38 @@ const OTHER_LABELS = {
   UPDATE: "Details updated",
 };
 
-/** Turn a raw history record into { side, label, qty, ... } */
+// reasons the system writes by itself - not worth showing
+const BOILERPLATE = [/^Sale transaction deduction$/i, /^Initial stock creation/i, /^Customer refund$/i, /^Stock (increased|decreased) by/i];
+
+/** Turn a raw history record into one display entry. */
 const classify = (item) => {
   const action = item.action;
   const after = item.stock_snapshot;
   const before = item.previous_snapshot;
   const ch = item.changes || {};
 
-  // movement in packs (fractional when loose pieces were involved)
+  const afterQty = after?.totalStock !== undefined ? round2(num(after.totalStock)) : null;
+  let beforeQty = before?.totalStock !== undefined ? round2(num(before.totalStock)) : null;
+  if (beforeQty === null && action === "CREATE") beforeQty = 0;
+
   let delta = null;
-  if (after && before && after.totalStock !== undefined && before.totalStock !== undefined) {
-    delta = round2(num(after.totalStock) - num(before.totalStock));
-  } else if (action === "CREATE" && after) {
-    delta = round2(num(after.totalStock));
-  } else if (action === "DELETE" && after) {
-    delta = -round2(num(after.totalStock)); // deleting a batch removes what was left in it
+  if (afterQty !== null && beforeQty !== null) delta = round2(afterQty - beforeQty);
+  else if (action === "DELETE" && afterQty !== null) {
+    delta = -afterQty; // deleting a batch removes what was left in it
+    beforeQty = afterQty;
   }
 
   let side = null;
   let label = OTHER_LABELS[action] || action;
+  const restock = num(ch.presale_deducted) > 0;
   switch (action) {
     case "CREATE":
       side = "in";
-      label = Number(ch.presale_deducted) > 0 ? "Restock" : "Stock purchase";
+      label = restock ? "Restock" : "Stock purchase";
       break;
     case "BULK_STOCK":
       side = delta !== null && delta < 0 ? "out" : "in";
-      label = side === "in" ? (Number(ch.presale_deducted) > 0 ? "Restock" : "Stock added") : "Stock removed";
+      label = side === "in" ? (restock ? "Restock" : "Stock added") : "Stock removed";
       break;
     case "REFUND_IN":
       side = "in";
@@ -64,7 +71,7 @@ const classify = (item) => {
       break;
     case "SALE":
       side = "out";
-      label = after && Number(after.totalStock) < 0 ? (before && Number(before.totalStock) > 0 ? "Sale + pre-selling" : "Pre-selling (sold without stock)") : "Sale";
+      label = "Sale";
       break;
     case "DELETE":
       side = "out";
@@ -77,67 +84,103 @@ const classify = (item) => {
     case "STOCK_ADJUSTMENT":
       if (delta !== null && delta !== 0) {
         side = delta > 0 ? "in" : "out";
-        label = ch.settled_by_stock_id
-          ? "Pre-selling settled by restock"
-          : Number(ch.presale_deducted) > 0
-          ? "Restock"
-          : delta > 0
-          ? "Adjustment +"
-          : "Adjustment −";
+        label = ch.settled_by_stock_id ? "Pre-selling settled by restock" : restock ? "Restock" : delta > 0 ? "Adjustment +" : "Adjustment −";
       }
       break;
     default:
       break;
   }
 
-  // readable quantity
-  let qty = null;
+  // quantity as the person at the counter thinks of it
+  let packs = 0;
+  let loose = 0;
   if (action === "SALE" && ch.soldUnits !== undefined) {
-    // soldUnits is in packs; for loose sales the piece count is in soldPacking
-    qty =
-      ch.unitType === "subUnit"
-        ? `${num(ch.soldPacking ?? ch.soldUnits)} loose`
-        : `${num(ch.soldUnits)} pack(s)`;
+    if (ch.unitType === "subUnit") loose = num(ch.soldPacking ?? ch.soldUnits);
+    else packs = num(ch.soldUnits);
   } else if (action === "REFUND_IN") {
-    const parts = [];
-    if (num(ch.refundQty) > 0) parts.push(`${num(ch.refundQty)} pack(s)`);
-    if (num(ch.refundSubUnits) > 0) parts.push(`${num(ch.refundSubUnits)} loose`);
-    if (parts.length) qty = parts.join(" + ");
+    packs = num(ch.refundQty);
+    loose = num(ch.refundSubUnits);
   }
-  if (!qty && delta !== null && delta !== 0) qty = `${Math.abs(delta)} pack(s)`;
+
+  // plain-language note instead of the system's boilerplate
+  let note = item.reason && !BOILERPLATE.some((re) => re.test(item.reason)) ? item.reason : "";
+  if (restock && action !== "STOCK_ADJUSTMENT") note = `${round2(num(ch.presale_deducted))} pre-sold pack(s) were deducted from this restock`;
+  if (restock && action === "STOCK_ADJUSTMENT") note = `${round2(num(ch.presale_deducted))} pre-sold pack(s) deducted`;
+  if (ch.settled_by_stock_id) note = "Packs sold while out of stock were covered by a restock";
 
   return {
     id: item._id,
+    action,
     side,
     label,
-    qty,
+    packs,
+    loose,
     delta,
-    balance: after?.totalStock !== undefined ? round2(num(after.totalStock)) : null,
+    before: beforeQty,
+    balance: afterQty,
     user: item.performedBy?.username || "Unknown",
     when: item.createdAt || item.timestamp,
-    reason: item.reason,
+    note,
     ref: ch.orderNumber ? `Order ${ch.orderNumber}` : null,
+    orderKey: action === "SALE" && ch.orderNumber ? ch.orderNumber : null,
   };
 };
+
+/** Merge the lines of one sale order (pack line + loose line) into a single entry. Input: oldest first. */
+const mergeSales = (rows) => {
+  const out = [];
+  for (const r of rows) {
+    const prev = out[out.length - 1];
+    if (r.orderKey && prev && prev.orderKey === r.orderKey) {
+      prev.packs += r.packs;
+      prev.loose += r.loose;
+      prev.delta = round2(num(prev.delta) + num(r.delta));
+      prev.balance = r.balance;
+      continue;
+    }
+    out.push({ ...r });
+  }
+  // final sale label: tell apart normal sales from sales that went below zero (pre-selling)
+  for (const e of out) {
+    if (e.action === "SALE") {
+      e.label =
+        e.balance !== null && e.balance < 0
+          ? e.before !== null && e.before > 0
+            ? "Sale + pre-selling"
+            : "Pre-selling (sold without stock)"
+          : "Sale";
+      if (e.balance !== null && e.balance < 0) e.note = "Sold without enough stock - will be deducted from the next restock";
+    }
+  }
+  return out;
+};
+
+const qtyText = (e) => {
+  const parts = [];
+  if (e.packs > 0) parts.push(`${round2(e.packs)} pack${round2(e.packs) === 1 ? "" : "s"}`);
+  if (e.loose > 0) parts.push(`${round2(e.loose)} loose`);
+  if (parts.length) return parts.join(" + ");
+  return e.delta ? packsText(Math.abs(e.delta)) : "";
+};
+
+const balanceText = (v) => (v === null ? "-" : v < 0 ? `${v} (pre-sold)` : `${v}`);
 
 const Entry = ({ e, tone }) => (
   <div className="rounded-md border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-800 p-3">
     <div className="flex items-start justify-between gap-2">
       <span className="font-semibold text-gray-800 dark:text-gray-100">{e.label}</span>
-      {e.qty && (
-        <span className={`font-bold whitespace-nowrap ${tone === "in" ? "text-green-600" : "text-red-600"}`}>
-          {tone === "in" ? "+" : "−"} {e.qty}
-        </span>
-      )}
+      <span className={`font-bold whitespace-nowrap ${tone === "in" ? "text-green-600" : "text-red-600"}`}>
+        {tone === "in" ? "+" : "−"} {qtyText(e)}
+      </span>
     </div>
     <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
       {fmtDateTime(e.when)} · {e.user}
       {e.ref ? ` · ${e.ref}` : ""}
     </div>
-    {e.reason && <div className="text-sm text-gray-600 dark:text-gray-300 mt-1">{e.reason}</div>}
+    {e.note && <div className="text-sm text-gray-600 dark:text-gray-300 mt-1">{e.note}</div>}
     {e.balance !== null && (
-      <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-        Stock after: <strong>{e.balance}</strong> pack(s)
+      <div className="mt-2 inline-flex items-center gap-2 rounded bg-gray-100 dark:bg-gray-700 px-2 py-1 text-xs text-gray-700 dark:text-gray-200">
+        Stock: <strong>{e.before !== null ? e.before : "?"}</strong> → <strong className={e.balance < 0 ? "text-red-600" : ""}>{balanceText(e.balance)}</strong>
       </div>
     )}
   </div>
@@ -155,7 +198,7 @@ const Side = ({ title, icon, tone, entries, total }) => {
           <i className={`pi ${icon}`} /> {title}
         </span>
         <span className="text-sm font-semibold">
-          {entries.length} {entries.length === 1 ? "entry" : "entries"} · {total} pack(s)
+          {entries.length} {entries.length === 1 ? "entry" : "entries"} · {packsText(total)}
         </span>
       </div>
       <div className="flex flex-col gap-2">
@@ -171,11 +214,47 @@ const Side = ({ title, icon, tone, entries, total }) => {
   );
 };
 
+const Timeline = ({ rows }) => (
+  <div className="rounded-lg border border-gray-200 dark:border-gray-600 overflow-hidden">
+    <div className="hidden sm:grid grid-cols-12 gap-2 bg-gray-50 dark:bg-gray-900/40 px-3 py-2 text-xs font-semibold text-gray-500 dark:text-gray-400">
+      <div className="col-span-3">When</div>
+      <div className="col-span-4">What happened</div>
+      <div className="col-span-2 text-right">Change</div>
+      <div className="col-span-3 text-right">Stock after</div>
+    </div>
+    {rows.map((e, i) => {
+      const inn = e.side === "in";
+      return (
+        <div
+          key={e.id}
+          className={`grid grid-cols-12 gap-2 items-center px-3 py-2 border-l-4 ${inn ? "border-green-500" : "border-red-500"} ${i > 0 ? "border-t border-gray-100 dark:border-gray-700" : ""}`}
+        >
+          <div className="col-span-12 sm:col-span-3 text-xs text-gray-500 dark:text-gray-400">
+            {fmtDateTime(e.when)}
+            <div>{e.user}</div>
+          </div>
+          <div className="col-span-7 sm:col-span-4">
+            <div className="font-semibold text-gray-800 dark:text-gray-100">{e.label}</div>
+            {(e.ref || e.note) && <div className="text-xs text-gray-500 dark:text-gray-400">{[e.ref, e.note].filter(Boolean).join(" · ")}</div>}
+          </div>
+          <div className={`col-span-2 text-right font-bold whitespace-nowrap ${inn ? "text-green-600" : "text-red-600"}`}>
+            {inn ? "+" : "−"} {qtyText(e)}
+          </div>
+          <div className={`col-span-3 text-right font-bold ${e.balance !== null && e.balance < 0 ? "text-red-600" : "text-gray-800 dark:text-gray-100"}`}>
+            {balanceText(e.balance)}
+          </div>
+        </div>
+      );
+    })}
+  </div>
+);
+
 export const StockHistoryDialog = ({ visible, onHide, stockId, stockData }) => {
   const { showGlobalToast } = useContext(GlobalToastContext);
   const { getHistoryByStockId } = useStockHistory();
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [view, setView] = useState("inout"); // "inout" | "timeline"
 
   useEffect(() => {
     if (!visible || !stockId) return;
@@ -194,16 +273,21 @@ export const StockHistoryDialog = ({ visible, onHide, stockId, stockData }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, stockId]);
 
-  const { ins, outs, others, totalIn, totalOut } = useMemo(() => {
-    const rows = history
+  const { ins, outs, others, moves, totalIn, totalOut } = useMemo(() => {
+    const ascending = history
       .map(classify)
-      .sort((a, b) => new Date(b.when) - new Date(a.when));
-    const ins = rows.filter((r) => r.side === "in");
-    const outs = rows.filter((r) => r.side === "out");
-    const others = rows.filter((r) => !r.side);
+      .sort((a, b) => new Date(a.when) - new Date(b.when));
+    const merged = mergeSales(ascending);
+    const moves = merged.filter((r) => r.side); // oldest first
+    const newestFirst = [...merged].reverse();
+    const ins = newestFirst.filter((r) => r.side === "in");
+    const outs = newestFirst.filter((r) => r.side === "out");
+    const others = newestFirst.filter((r) => !r.side);
     const sum = (list) => round2(list.reduce((a, r) => a + Math.abs(num(r.delta)), 0));
-    return { ins, outs, others, totalIn: sum(ins), totalOut: sum(outs) };
+    return { ins, outs, others, moves, totalIn: sum(ins), totalOut: sum(outs) };
   }, [history]);
+
+  const nowStock = stockData?.totalStock !== undefined ? round2(num(stockData.totalStock)) : round2(totalIn - totalOut);
 
   const header = (
     <div className="flex flex-wrap items-center gap-2">
@@ -235,29 +319,53 @@ export const StockHistoryDialog = ({ visible, onHide, stockId, stockData }) => {
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-          {/* summary */}
+          {/* summary + plain sentence */}
           <div className="grid grid-cols-3 gap-3">
             <div className="rounded-md bg-green-50 dark:bg-green-900/30 px-3 py-2">
               <p className="text-xs text-gray-500 dark:text-gray-400">Total in</p>
-              <p className="font-bold text-green-700 dark:text-green-300">{totalIn} pack(s)</p>
+              <p className="font-bold text-green-700 dark:text-green-300">{packsText(totalIn)}</p>
             </div>
             <div className="rounded-md bg-red-50 dark:bg-red-900/30 px-3 py-2">
               <p className="text-xs text-gray-500 dark:text-gray-400">Total out</p>
-              <p className="font-bold text-red-700 dark:text-red-300">{totalOut} pack(s)</p>
+              <p className="font-bold text-red-700 dark:text-red-300">{packsText(totalOut)}</p>
             </div>
             <div className="rounded-md bg-blue-50 dark:bg-blue-900/30 px-3 py-2">
               <p className="text-xs text-gray-500 dark:text-gray-400">In stock now</p>
-              <p className="font-bold text-blue-700 dark:text-blue-300">
-                {stockData?.totalStock !== undefined ? round2(num(stockData.totalStock)) : round2(totalIn - totalOut)} pack(s)
+              <p className={`font-bold ${nowStock < 0 ? "text-red-600" : "text-blue-700 dark:text-blue-300"}`}>
+                {packsText(nowStock)}
+                {nowStock < 0 ? " (pre-sold)" : ""}
               </p>
             </div>
           </div>
+          <p className="text-sm text-gray-600 dark:text-gray-300 -mt-1">
+            <strong>{packsText(totalIn)}</strong> came in, <strong>{packsText(totalOut)}</strong> went out, so <strong>{packsText(nowStock)}</strong> {nowStock < 0 ? "are owed to customers" : "are left"}.
+          </p>
 
-          {/* two sides */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Side title="IN STOCK" icon="pi-arrow-down-left" tone="in" entries={ins} total={totalIn} />
-            <Side title="OUT STOCK" icon="pi-arrow-up-right" tone="out" entries={outs} total={totalOut} />
+          {/* view switch */}
+          <div className="inline-flex self-start rounded-md overflow-hidden border border-gray-300 dark:border-gray-600">
+            {[
+              ["inout", "In / Out", "pi-arrows-h"],
+              ["timeline", "Timeline", "pi-list"],
+            ].map(([key, label, icon]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setView(key)}
+                className={`px-3 py-1.5 text-sm flex items-center gap-2 ${view === key ? "bg-blue-600 text-white" : "bg-transparent text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700"}`}
+              >
+                <i className={`pi ${icon}`} /> {label}
+              </button>
+            ))}
           </div>
+
+          {view === "inout" ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Side title="IN STOCK" icon="pi-arrow-down-left" tone="in" entries={ins} total={totalIn} />
+              <Side title="OUT STOCK" icon="pi-arrow-up-right" tone="out" entries={outs} total={totalOut} />
+            </div>
+          ) : (
+            <Timeline rows={moves} />
+          )}
 
           {/* edits that do not move stock */}
           {others.length > 0 && (
@@ -269,7 +377,7 @@ export const StockHistoryDialog = ({ visible, onHide, stockId, stockData }) => {
                 {others.map((o) => (
                   <li key={o.id}>
                     <strong>{o.label}</strong> · {fmtDateTime(o.when)} · {o.user}
-                    {o.reason ? ` · ${o.reason}` : ""}
+                    {o.note ? ` · ${o.note}` : ""}
                   </li>
                 ))}
               </ul>
