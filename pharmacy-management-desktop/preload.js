@@ -18,4 +18,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
     saveServerUrl: (serverIp) => ipcRenderer.invoke("save-server-url", serverIp),
     getServerUrl: () => ipcRenderer.invoke("get-server-url"),
+    saveLoginHint: (kind, hint) => ipcRenderer.invoke("save-login-hint", kind, hint),
+    getLoginHint: (kind) => ipcRenderer.invoke("get-login-hint", kind),
 });

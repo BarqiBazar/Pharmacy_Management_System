@@ -7,6 +7,7 @@ import axios from "axios";
 
 import { useStaff } from "@/features/staff/hooks/useStaff.js";
 import { GlobalToastContext } from "@/providers/GlobalToastProvider";
+import { loadLoginHint, saveLoginHint } from "@/utils/loginHint";
 import { routePermissions } from "@/conf/routePermissions";
 import { clearAuthCache } from "@/utils/auth/authStore";
 import { useElectronAuth } from "@/hooks/useElectronAuth";
@@ -24,6 +25,15 @@ function StaffLogin() {
   const navigate = useNavigate();
 
   const [buttonLoading, setButtonLoading] = useState(false);
+
+  // Fill in the last login so, after a session ends, one click on Login is enough
+  useEffect(() => {
+    loadLoginHint("staff").then((h) => {
+      if (h?.login || h?.password) {
+        setCredentials((c) => ({ ...c, username: h.login || c.username, password: h.password || c.password }));
+      }
+    });
+  }, []);
   // Whether a valid server address is already saved. When it is, the address
   // field stays hidden so staff only type username + password.
   const [serverConfigured, setServerConfigured] = useState(false);
@@ -99,6 +109,7 @@ function StaffLogin() {
       });
 
       await window.electronAPI.saveUserData(responseData);
+      saveLoginHint("staff", credentials.username, credentials.password);
       // Bust the in-memory auth cache and let AuthProvider re-read so navbar/permissions update without full reload
       clearAuthCache();
       await refreshAuth();

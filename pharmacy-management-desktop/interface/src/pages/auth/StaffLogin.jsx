@@ -1,4 +1,4 @@
-import { useState, useContext } from "react";
+import { useState, useContext, useEffect } from "react";
 import { InputText } from "primereact/inputtext";
 import { Button } from "primereact/button";
 import { useNavigate } from "react-router-dom";
@@ -6,6 +6,7 @@ import { Password } from "primereact/password";
 
 import { useStaff } from "@/features/staff/hooks/useStaff.js";
 import { GlobalToastContext } from "@/providers/GlobalToastProvider";
+import { loadLoginHint, saveLoginHint } from "@/utils/loginHint";
 import { routePermissions } from "@/conf/routePermissions";
 
 function StaffLogin() {
@@ -18,6 +19,15 @@ function StaffLogin() {
   const navigate = useNavigate();
 
   const [buttonLoading, setButtonLoading] = useState(false);
+
+  // Fill in the last login so, after a session ends, one click on Login is enough
+  useEffect(() => {
+    loadLoginHint("staff").then((h) => {
+      if (h?.login || h?.password) {
+        setCredentials((c) => ({ ...c, username: h.login || c.username, password: h.password || c.password }));
+      }
+    });
+  }, []);
   const { login } = useStaff();
 
   const handleSubmit = async (e) => {
@@ -45,6 +55,7 @@ function StaffLogin() {
       });
 
       await window.electronAPI.saveUserData(responseData);
+      saveLoginHint("staff", credentials.username, credentials.password);
 
       // Determine redirection based on permissions
       const defaultRoute = getDefaultRoute(responseData.permissions);

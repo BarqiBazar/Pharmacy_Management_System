@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { emitSessionExpired } from '../sessionExpired';
 import { getAuthData } from '../auth/authStore';
 import getServerLink from "../../conf/AuthServer";
 
@@ -25,6 +26,17 @@ export const createApiClient = async () => {
                 return Promise.reject(error);
             }
         });
+
+        // A 401 means the session has ended: show the re-login notice
+        api.interceptors.response.use(
+            (res) => res,
+            (error) => {
+                if (error?.response?.status === 401 && !/login|register|validate/i.test(error?.config?.url || '')) {
+                    emitSessionExpired();
+                }
+                return Promise.reject(error);
+            }
+        );
 
         return api;
     } catch (error) {

@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { Password } from "primereact/password";
 import { GlobalToastContext } from "@/providers/GlobalToastProvider";
+import { loadLoginHint, saveLoginHint } from "@/utils/loginHint";
 import { clearAuthCache } from "@/utils/auth/authStore";
 import { useElectronAuth } from "@/hooks/useElectronAuth";
 
@@ -16,6 +17,14 @@ function AdminLogin() {
   const [password, setPassword] = useState("");
   const navigate = useNavigate();
   const [buttonLoading, setButtonLoading] = useState(false);
+
+  // Fill in the last login so, after a session ends, one click on Login is enough
+  useEffect(() => {
+    loadLoginHint("admin").then((h) => {
+      if (h?.login) setEmail(h.login);
+      if (h?.password) setPassword(h.password);
+    });
+  }, []);
 
   // The client connects to the Pharmacy POS server over the LAN. Use the server
   // address configured on the Staff Login screen (falls back to localhost).
@@ -85,6 +94,7 @@ function AdminLogin() {
 
       // Persist session in Electron and refresh AuthProvider so consumers see the new auth immediately
       await window.electronAPI.saveUserData(responseData);
+      saveLoginHint("admin", email, password);
       clearAuthCache();
       await refreshAuth();
 

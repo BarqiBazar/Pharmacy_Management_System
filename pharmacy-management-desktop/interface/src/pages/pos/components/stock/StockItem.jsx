@@ -35,12 +35,16 @@ const StockItem = ({ stock, index, addToCart }) => {
           <Tag
             className="text-xs font-normal"
             value={
-              parseInt(stock?.totalStock) <= parseInt(stock?.stockWarning)
+              Number(stock?.totalStock) <= 0
+                ? `OUT OF STOCK | ${Number(stock?.totalStock || 0).toFixed(1)}`
+                : parseInt(stock?.totalStock) <= parseInt(stock?.stockWarning)
                 ? `LOW STOCK | ${stock?.totalStock?.toFixed(1)}`
                 : `IN STOCK | ${stock?.totalStock?.toFixed(1)}`
             }
             severity={
-              parseInt(stock?.totalStock) <= parseInt(stock?.stockWarning)
+              Number(stock?.totalStock) <= 0
+                ? "danger"
+                : parseInt(stock?.totalStock) <= parseInt(stock?.stockWarning)
                 ? "warning"
                 : "success"
             }

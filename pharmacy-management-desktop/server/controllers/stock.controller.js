@@ -128,8 +128,46 @@ const createStock = async (req, res) => {
       stock.admin = req.user.adminId;
     }
 
+    // 4b. Packs of this product sold while it was out of stock (negative batches) are taken off
+    // this restock, and those old batches are reset to zero.
+    const deficitRows = await dbStock.query("stock/byAdminOrStaff", {
+      key: req.user.role === "admin" ? req.user._id : req.user.adminId,
+      include_docs: true,
+    });
+    const deficitDocs = (deficitRows.rows || [])
+      .map((r) => r.doc)
+      .filter((d) => d && d.product_id === req.body.product_id && Number(d.totalStock) < 0);
+    const deficitPacks = Math.round(deficitDocs.reduce((a, d) => a + Math.abs(Number(d.totalStock)), 0) * 100) / 100;
+    if (deficitPacks > 0) {
+      stock.totalStock = Math.round((stock.totalStock - deficitPacks) * 100) / 100;
+      stock.currentStock = stock.totalStock;
+      stock.totalPacking = packing > 0 ? Math.round(packing * stock.totalStock) : 0;
+      if (stock.totalStock <= 0) stock.status = "OUT_OF_STOCK";
+    }
+
     // 5. Save stock
     await dbStock.put(stock);
+
+    // 5a. Reset the settled (negative) batches and record it in their history
+    for (const old of deficitDocs) {
+      const before = { ...old };
+      const owed = Math.abs(Number(old.totalStock));
+      old.totalStock = 0;
+      old.currentStock = 0;
+      old.totalPacking = 0;
+      old.status = "OUT_OF_STOCK";
+      old.updatedAt = new Date().toISOString();
+      old.updatedBy = req.user._id;
+      await dbStock.put(old);
+      await createStockHistoryEntry(
+        old,
+        before,
+        "STOCK_ADJUSTMENT",
+        req.user,
+        { totalStock: { old: before.totalStock, new: 0 }, settled_by_stock_id: stock._id },
+        `Settled by restock (batch ${stock.batchNumber}): ${owed} pack(s) were sold while out of stock`
+      );
+    }
 
     // 5b. Update distributor ledger
     const distributorDoc = { ...distributor };
@@ -167,12 +205,17 @@ const createStock = async (req, res) => {
         distributor_name: distributor.title,
         batch_number: stock.batchNumber
       },
-      req.body.reason || `Initial stock creation for ${product.name}` // reason
+      (req.body.reason || `Initial stock creation for ${product.name}`) +
+        (deficitPacks > 0 ? ` (${deficitPacks} pack(s) sold while out of stock were deducted)` : "") // reason
     );
 
     res.status(201).json({
-      message: "Stock created successfully",
-      stock
+      message:
+        deficitPacks > 0
+          ? `Stock created successfully. ${deficitPacks} pack(s) already sold while out of stock were deducted.`
+          : "Stock created successfully",
+      stock,
+      settledPacks: deficitPacks,
     });
   } catch (err) {
     logError("STOCK CONTROLLER - CREATE STOCK: ", err.message);

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { emitSessionExpired } from '../sessionExpired';
 import { getAuthData } from '../auth/authStore';
 import getServerLink from "../../conf/AuthServer";
 
@@ -36,6 +37,9 @@ api.interceptors.request.use(async (config) => {
 api.interceptors.response.use(
     (res) => res,
     (error) => {
+        if (error?.response?.status === 401 && !/login|register|validate/i.test(error?.config?.url || '')) {
+            emitSessionExpired();
+        }
         let friendly;
         if (error?.code === 'ERR_NETWORK' || !error?.response) {
             friendly = 'Cannot reach the server on localhost:8200. Make sure the Pharmacy POS app is running.';

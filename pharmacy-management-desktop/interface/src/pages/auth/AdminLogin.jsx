@@ -1,10 +1,11 @@
-import { useState, useContext } from "react";
+import { useState, useContext, useEffect } from "react";
 import { InputText } from "primereact/inputtext";
 import { Button } from "primereact/button";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import { Password } from "primereact/password";
 import { GlobalToastContext } from "@/providers/GlobalToastProvider";
+import { loadLoginHint, saveLoginHint } from "@/utils/loginHint";
 
 function AdminLogin() {
   const { showGlobalToast } = useContext(GlobalToastContext);
@@ -15,6 +16,14 @@ function AdminLogin() {
   const [mode, setMode] = useState("login"); // "login" | "register"
   const navigate = useNavigate();
   const [buttonLoading, setButtonLoading] = useState(false);
+
+  // Fill in the last login so, after a session ends, one click on Login is enough
+  useEffect(() => {
+    loadLoginHint("admin").then((h) => {
+      if (h?.login) setEmail(h.login);
+      if (h?.password) setPassword(h.password);
+    });
+  }, []);
 
   // Always use local server for the server-UI bundle
   const base = "http://localhost:8200/";
@@ -70,6 +79,7 @@ function AdminLogin() {
 
       // Persist session in Electron
       window.electronAPI.saveUserData(responseData);
+      saveLoginHint("admin", email, password);
 
       // Route to app home
       navigate("/");

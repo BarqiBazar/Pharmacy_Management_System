@@ -108,14 +108,17 @@ const createTransaction = async (req, res) => {
       const packing = Number(prod?.packing || 1);
 
       const qty = Number(it.quantity) || 0;
+      // An out-of-stock batch (nothing on the shelf) can still be sold: the sale is recorded
+      // and the missing packs are taken off the next restock. Batches that do have stock keep the cap.
+      const emptyBatch = Number(st.totalStock || 0) <= 0;
       if (it.unitType === "product") {
-        if (qty > Number(st.totalStock || 0)) {
+        if (!emptyBatch && qty > Number(st.totalStock || 0)) {
           return res.status(400).json({
             message: `Insufficient stock for "${prod?.name || it.product_name || "Unknown"}". Available: ${st.totalStock}`,
           });
         }
       } else if (it.unitType === "subUnit") {
-        if (qty > Number(st.totalPacking || 0)) {
+        if (!emptyBatch && qty > Number(st.totalPacking || 0)) {
           return res.status(400).json({
             message: `Insufficient packing for "${prod?.name || it.product_name || "Unknown"}". Available: ${st.totalPacking}`,
           });
@@ -201,21 +204,23 @@ const createTransaction = async (req, res) => {
       const soldUnits = unitType === "product" ? qty : (qty / productPacking);
       const soldPacking = unitType === "subUnit" ? qty : (qty * productPacking);
 
-      // Deduct inventory
+      // Deduct inventory. The balance may go below zero for an out-of-stock batch: that
+      // negative number is what was sold without stock and gets settled on the next restock.
       if (unitType === "product") {
         stockEntry.totalStock = Number(prevTotalStock - qty);
-        stockEntry.totalPacking = stockEntry.totalStock > 0 ? Math.ceil(stockEntry.totalStock * productPacking) : 0;
+        stockEntry.totalPacking =
+          stockEntry.totalStock > 0
+            ? Math.ceil(stockEntry.totalStock * productPacking)
+            : Math.round(stockEntry.totalStock * productPacking);
       } else {
         // subUnit
-        const newPacking = Math.max(0, prevTotalPacking - qty);
+        const newPacking = prevTotalPacking - qty;
         const newStock = newPacking / productPacking;
         stockEntry.totalPacking = newPacking;
-        stockEntry.totalStock = newStock > 0 ? parseFloat(newStock.toFixed(2)) : 0;
+        stockEntry.totalStock = parseFloat(newStock.toFixed(2));
       }
 
       if (stockEntry.totalStock <= 0) {
-        stockEntry.totalStock = 0;
-        stockEntry.totalPacking = 0;
         stockEntry.status = "OUT_OF_STOCK";
       }
 

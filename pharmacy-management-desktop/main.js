@@ -3,7 +3,7 @@ if (setupEvents.handleSquirrelEvent()) {
   return;
 }
 
-const { app, BrowserWindow, screen, ipcMain, dialog, Menu } = require("electron");
+const { app, BrowserWindow, screen, ipcMain, dialog, Menu, safeStorage } = require("electron");
 const path = require("path");
 const url = require("url");
 const fs = require("fs");
@@ -489,6 +489,41 @@ ipcMain.handle("get-server-url", async () => {
   } catch (error) {
     logError(`Error getting server url: ${error.message}`);
     return "";
+  }
+});
+
+// Remember the last login (email/username + password) so, after a session ends, the login form is
+// already filled. The password is encrypted with the OS keychain (safeStorage); if encryption is not
+// available only the login name is kept.
+ipcMain.handle("save-login-hint", async (_evt, kind, hint) => {
+  try {
+    await ensureStore();
+    const login = String(hint?.login || "");
+    let pw = "";
+    if (hint?.password && safeStorage.isEncryptionAvailable()) {
+      pw = safeStorage.encryptString(String(hint.password)).toString("base64");
+    }
+    store.set(`loginHint_${kind === "staff" ? "staff" : "admin"}`, { login, pw });
+    return { success: true, passwordSaved: !!pw };
+  } catch (error) {
+    logError(`Error saving login hint: ${error.message}`);
+    return { success: false };
+  }
+});
+
+ipcMain.handle("get-login-hint", async (_evt, kind) => {
+  try {
+    await ensureStore();
+    const saved = store.get(`loginHint_${kind === "staff" ? "staff" : "admin"}`, null);
+    if (!saved) return null;
+    let password = "";
+    if (saved.pw && safeStorage.isEncryptionAvailable()) {
+      password = safeStorage.decryptString(Buffer.from(saved.pw, "base64"));
+    }
+    return { login: saved.login || "", password };
+  } catch (error) {
+    logError(`Error reading login hint: ${error.message}`);
+    return null;
   }
 });
 
