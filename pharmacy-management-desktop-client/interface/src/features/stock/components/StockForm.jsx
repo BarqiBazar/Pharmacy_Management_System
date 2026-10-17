@@ -1,4 +1,4 @@
-import { useState, useEffect, useContext } from "react";
+import { useState, useEffect, useContext, useRef } from "react";
 import { InputText } from "primereact/inputtext";
 import { Button } from "primereact/button";
 import { InputNumber } from "primereact/inputnumber";
@@ -407,6 +407,81 @@ export const StockForm = ({
       });
     }
   };
+
+  // Always call the latest applyScan from the window-level listener below
+  const applyScanRef = useRef(applyScan);
+  applyScanRef.current = applyScan;
+
+  /**
+   * Scan without focusing a field: a scanner "types" very fast (a few ms per key) and ends
+   * with Enter. Anywhere on this page, such a burst is captured, kept out of whatever field
+   * has focus, and handed to applyScan. Normal (slow) typing is never touched.
+   */
+  useEffect(() => {
+    if (mode !== "create") return undefined;
+    const GAP_MS = 50; // gap between keys that still counts as scanner speed
+    let buf = "";
+    let lastT = 0;
+    let burst = false;
+    let firstEl = null;
+    let firstPrev = "";
+    const isCodeField = (el) => el && (el.id === "barcode" || el.id === "qrCode");
+    const isTextEl = (el) =>
+      el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA") && el.type !== "checkbox";
+    const revert = (el, value) => {
+      const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement : HTMLInputElement;
+      Object.getOwnPropertyDescriptor(proto.prototype, "value").set.call(el, value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const reset = () => {
+      buf = "";
+      burst = false;
+      firstEl = null;
+    };
+
+    const onKeyDown = (e) => {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const target = document.activeElement;
+      // the Barcode / QR fields already handle their own scans
+      if (isCodeField(target)) {
+        reset();
+        return;
+      }
+      if (e.key === "Enter") {
+        if (buf.length >= 16 && /^01\d{14}/.test(buf)) {
+          e.preventDefault();
+          e.stopPropagation();
+          applyScanRef.current(buf);
+        }
+        reset();
+        return;
+      }
+      if (e.key.length !== 1) return; // Shift, F8 and other non-character keys
+
+      const now = performance.now();
+      const fast = now - lastT < GAP_MS && buf.length > 0;
+      lastT = now;
+      if (!fast) {
+        // first key of a possible scan: let it through, remember what it will change
+        buf = e.key;
+        burst = false;
+        firstEl = isTextEl(target) ? target : null;
+        firstPrev = firstEl ? firstEl.value : "";
+        return;
+      }
+      buf += e.key;
+      if (!burst) {
+        // second key arrived at scanner speed -> this is a scan: undo the first key
+        burst = true;
+        if (firstEl) revert(firstEl, firstPrev);
+      }
+      e.preventDefault();
+      e.stopPropagation();
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [mode]);
 
   const onCodeKeyDown = (e, field) => {
     if (e.key === "Enter") {
