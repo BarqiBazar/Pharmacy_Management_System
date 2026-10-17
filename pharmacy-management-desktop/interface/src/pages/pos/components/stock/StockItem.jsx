@@ -3,7 +3,11 @@ import { Tag } from "primereact/tag";
 const StockItem = ({ stock, index, addToCart }) => {
   return (
     <div
-      className="border p-3 rounded cursor-pointer hover:bg-green-50 hover:border-green-400 dark:hover:bg-green-900/40 dark:hover:border-green-500 transition duration-200 hover:-translate-y-1 hover:shadow-md active:-translate-y-0 active:shadow-none"
+      className={
+        Number(stock?.totalStock) > 0
+          ? "border p-3 rounded cursor-pointer hover:bg-green-50 hover:border-green-400 dark:hover:bg-green-900/40 dark:hover:border-green-500 transition duration-200 hover:-translate-y-1 hover:shadow-md active:-translate-y-0 active:shadow-none"
+          : "border p-3 rounded cursor-not-allowed opacity-60"
+      }
       key={index}
       onClick={() => addToCart(stock)}
     >
@@ -32,11 +36,7 @@ const StockItem = ({ stock, index, addToCart }) => {
           </div>
         </div>
         {Number(stock?.totalStock) <= 0 && (
-          <div className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">
-            {Number(stock?.totalStock) < 0
-              ? `Pre-sold ${Math.abs(Number(stock.totalStock)).toFixed(2).replace(/\.00$/, "")} pack(s) - can still be sold`
-              : "No stock - pre-sale open"}
-          </div>
+          <div className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">Out of stock - cannot be sold</div>
         )}
         <div className="flex mt-3 items-center justify-between">
           <Tag

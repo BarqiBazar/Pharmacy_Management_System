@@ -117,7 +117,7 @@ function Pos() {
     barcode = ""
   ) => {
     try {
-      // pos=true: the server keeps zero-stock products in this list so they can be pre-sold
+      // pos=true: the server keeps zero-stock products in this list (they show as out of stock)
       const response = await getAllStock(
         page,
         rowsPerPage,
@@ -440,7 +440,7 @@ function Pos() {
           Number(item?.totalPacking || Number(item?.totalStock || 0) * packing)
         );
 
-        if (!item.backorder && soldPieces > availablePieces) {
+        if (soldPieces > availablePieces) {
           showGlobalToast({
             severity: "warn",
             summary: "Stock limit exceeded",
@@ -504,7 +504,7 @@ function Pos() {
         )
       );
 
-      if (!existingItem.backorder && soldPieces > availablePieces) {
+      if (soldPieces > availablePieces) {
         showGlobalToast({
           severity: "warn",
           summary: "Stock Limit Exceeded",
@@ -523,37 +523,36 @@ function Pos() {
         }),
       }));
     } else {
-      // Add new item to cart (defaults to 1 pack, 0 loose). An out-of-stock batch can still be
-      // sold: the sale is recorded and the packs are taken off the next restock.
-      const outOfStock = !(Number(stock?.totalStock) > 0);
-      const line = {
-        product_name: stock.product?.name,
-        stock_id: stock._id,
-        batchNumber: stock.batchNumber,
-        expiryDate: stock.expiryDate,
-        strength: stock.product?.strength,
-        formula: stock.product?.formula,
-        product_packing: stock.product?.packing,
-        totalStock: stock?.totalStock,
-        totalPacking: stock?.totalPacking,
-        retailPrice: stock.retailPrice,
-        purchasePrice: stock.purchasePrice,
-        packQty: 1,
-        looseQty: 0,
-        shelfNumber: stock.product?.shelfNumber,
-        backorder: outOfStock,
-      };
-      line.totalPrice = calculateLinePrice(line);
-      setTransactionDetails((prevTransactionDetails) => ({
-        ...prevTransactionDetails,
-        items: [...prevTransactionDetails.items, line],
-      }));
-      if (outOfStock) {
+      // Add new item to cart (defaults to 1 pack, 0 loose). Products with no stock stay visible in
+      // the list but cannot be sold.
+      if (Number(stock?.totalStock) > 0) {
+        const line = {
+          product_name: stock.product?.name,
+          stock_id: stock._id,
+          batchNumber: stock.batchNumber,
+          expiryDate: stock.expiryDate,
+          strength: stock.product?.strength,
+          formula: stock.product?.formula,
+          product_packing: stock.product?.packing,
+          totalStock: stock?.totalStock,
+          totalPacking: stock?.totalPacking,
+          retailPrice: stock.retailPrice,
+          purchasePrice: stock.purchasePrice,
+          packQty: 1,
+          looseQty: 0,
+          shelfNumber: stock.product?.shelfNumber,
+        };
+        line.totalPrice = calculateLinePrice(line);
+        setTransactionDetails((prevTransactionDetails) => ({
+          ...prevTransactionDetails,
+          items: [...prevTransactionDetails.items, line],
+        }));
+      } else {
         showGlobalToast({
-          severity: "warn",
-          summary: "Pre-sale: no stock",
-          detail: `${stock?.product?.name} (Batch ${stock?.batchNumber}) has no stock. This is a pre-sale: it is recorded and the packs are deducted from the next restock.`,
-          life: 6000,
+          severity: "error",
+          summary: "Out of stock",
+          detail: `${stock?.product?.name} (Batch ${stock?.batchNumber}) is out of stock and cannot be sold.`,
+          life: 4000,
         });
       }
     }

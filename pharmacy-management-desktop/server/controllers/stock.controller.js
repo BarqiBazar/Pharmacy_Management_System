@@ -128,46 +128,8 @@ const createStock = async (req, res) => {
       stock.admin = req.user.adminId;
     }
 
-    // 4b. Packs of this product sold while it was out of stock (negative batches) are taken off
-    // this restock, and those old batches are reset to zero.
-    const deficitRows = await dbStock.query("stock/byAdminOrStaff", {
-      key: req.user.role === "admin" ? req.user._id : req.user.adminId,
-      include_docs: true,
-    });
-    const deficitDocs = (deficitRows.rows || [])
-      .map((r) => r.doc)
-      .filter((d) => d && d.product_id === req.body.product_id && Number(d.totalStock) < 0);
-    const deficitPacks = Math.round(deficitDocs.reduce((a, d) => a + Math.abs(Number(d.totalStock)), 0) * 100) / 100;
-    if (deficitPacks > 0) {
-      stock.totalStock = Math.round((stock.totalStock - deficitPacks) * 100) / 100;
-      stock.currentStock = stock.totalStock;
-      stock.totalPacking = packing > 0 ? Math.round(packing * stock.totalStock) : 0;
-      if (stock.totalStock <= 0) stock.status = "OUT_OF_STOCK";
-    }
-
     // 5. Save stock
     await dbStock.put(stock);
-
-    // 5a. Reset the settled (negative) batches and record it in their history
-    for (const old of deficitDocs) {
-      const before = { ...old };
-      const owed = Math.abs(Number(old.totalStock));
-      old.totalStock = 0;
-      old.currentStock = 0;
-      old.totalPacking = 0;
-      old.status = "OUT_OF_STOCK";
-      old.updatedAt = new Date().toISOString();
-      old.updatedBy = req.user._id;
-      await dbStock.put(old);
-      await createStockHistoryEntry(
-        old,
-        before,
-        "STOCK_ADJUSTMENT",
-        req.user,
-        { totalStock: { old: before.totalStock, new: 0 }, settled_by_stock_id: stock._id },
-        `Settled by restock (batch ${stock.batchNumber}): ${owed} pack(s) were sold while out of stock`
-      );
-    }
 
     // 5b. Update distributor ledger
     const distributorDoc = { ...distributor };
@@ -203,20 +165,14 @@ const createStock = async (req, res) => {
         },
         product_name: product.name,
         distributor_name: distributor.title,
-        batch_number: stock.batchNumber,
-        ...(deficitPacks > 0 ? { presale_deducted: deficitPacks } : {})
+        batch_number: stock.batchNumber
       },
-      (req.body.reason || `Initial stock creation for ${product.name}`) +
-        (deficitPacks > 0 ? ` (${deficitPacks} pack(s) sold while out of stock were deducted)` : "") // reason
+      req.body.reason || `Initial stock creation for ${product.name}` // reason
     );
 
     res.status(201).json({
-      message:
-        deficitPacks > 0
-          ? `Stock created successfully. ${deficitPacks} pack(s) already sold while out of stock were deducted.`
-          : "Stock created successfully",
-      stock,
-      settledPacks: deficitPacks,
+      message: "Stock created successfully",
+      stock
     });
   } catch (err) {
     logError("STOCK CONTROLLER - CREATE STOCK: ", err.message);
@@ -253,8 +209,8 @@ const getStock = async (req, res) => {
     });
     let stock = result.rows.map((row) => row.doc);
 
-    // 3b. Point of sale list (?pos=1): a product with no stock must stay visible so it can still be
-    // pre-sold. Show its newest empty batch, but hide empty batches of products that have stock elsewhere.
+    // 3b. Point of sale list (?pos=1): a product with no stock stays visible (greyed out, it cannot be
+    // sold). Show its newest empty batch, but hide empty batches of products that have stock elsewhere.
     if (req.query.pos === "1" && !barcode) {
       const stocked = new Set(stock.filter((d) => Number(d.totalStock) > 0).map((d) => d.product_id));
       const newestEmpty = new Map();
@@ -468,32 +424,11 @@ const updateStock = async (req, res) => {
       _rev: originalStock._rev,
     };
 
-    // Restock of a pre-sold batch: when the batch is negative (packs sold without stock) and a new
-    // quantity is entered, that quantity is incoming stock - the pre-sold packs are deducted from it.
-    const owedPacks = Number(originalStock.totalStock) < 0 ? Math.abs(Number(originalStock.totalStock)) : 0;
-    const enteredTotal = req.body.totalStock;
-    let presaleDeducted = 0;
-    if (
-      owedPacks > 0 &&
-      enteredTotal !== undefined &&
-      enteredTotal !== null &&
-      Number(enteredTotal) >= 0 &&
-      Number(enteredTotal) !== Number(originalStock.totalStock)
-    ) {
-      presaleDeducted = owedPacks;
-      updatedStock.totalStock = Math.round((Number(enteredTotal) - owedPacks) * 100) / 100;
-      updatedStock.totalPacking = product?.packing
-        ? Math.round(Number(product.packing) * updatedStock.totalStock)
-        : originalStock.totalPacking;
-      updatedStock.currentStock = updatedStock.totalStock;
-    }
-
     updatedStock.status =
       updatedStock.totalStock > 0 ? "ACTIVE" : "OUT_OF_STOCK";
 
     // ✅ CALCULATE CHANGES FOR HISTORY TRACKING
     const changes = getStockChanges(previousStockState, updatedStock);
-    if (presaleDeducted > 0) changes.presale_deducted = presaleDeducted;
 
     // Determine update reason/action type based on what changed
     let actionType = 'UPDATE';
@@ -501,9 +436,6 @@ const updateStock = async (req, res) => {
 
     if (changes.totalStock || changes.currentStock || changes.regularStock || changes.bonusStock) {
       actionType = 'STOCK_ADJUSTMENT';
-      if (!reason && presaleDeducted > 0) {
-        reason = `Restock: ${presaleDeducted} pre-sold pack(s) deducted`;
-      }
       if (!reason) {
         const oldTotal = previousStockState.totalStock || 0;
         const newTotal = updatedStock.totalStock || 0;
@@ -686,10 +618,7 @@ const bulkStock = async (req, res) => {
           {
             ...changes,
             adjustment_type: adjustmentType,
-            adjustment_amount: newStock,
-            ...(adjustmentType === 'ADD' && (originalStock.totalStock || 0) < 0
-              ? { presale_deducted: Math.min(Math.abs(originalStock.totalStock), newStock) }
-              : {})
+            adjustment_amount: newStock
           },
           `${reason} - ${adjustmentType}: ${newStock}`
         );

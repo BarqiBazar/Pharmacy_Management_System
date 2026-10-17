@@ -8,7 +8,7 @@ import { Button } from "primereact/button";
  */
 const CartItem = ({ item, updateCartLine, removeFromCart }) => {
   const packing = Number(item?.product_packing || 1) || 1;
-  const outOfStock = !item || (Number(item?.totalStock) <= 0 && !item?.backorder);
+  const outOfStock = !item || Number(item?.totalStock) <= 0;
 
   // Max whole packs available.
   const maxPacks = Math.floor(Number(item?.totalStock || 0));
@@ -25,9 +25,6 @@ const CartItem = ({ item, updateCartLine, removeFromCart }) => {
         {item?.product_name
           ? `${item.shelfNumber} | ${item.product_name}`
           : item?.name}
-        {item?.backorder && (
-          <div className="text-xs font-semibold text-red-600">Pre-sale (no stock)</div>
-        )}
       </td>
 
       {/* Packs (Quantity) — optional */}
@@ -38,7 +35,7 @@ const CartItem = ({ item, updateCartLine, removeFromCart }) => {
             updateCartLine(item?.stock_id, "packQty", e.value || 0)
           }
           min={0}
-          max={item?.backorder ? undefined : maxPacks}
+          max={maxPacks}
           minFractionDigits={0}
           maxFractionDigits={0}
           placeholder="0"
@@ -56,7 +53,7 @@ const CartItem = ({ item, updateCartLine, removeFromCart }) => {
             updateCartLine(item?.stock_id, "looseQty", e.value || 0)
           }
           min={0}
-          max={item?.backorder ? undefined : remainingPieces}
+          max={remainingPieces}
           minFractionDigits={0}
           maxFractionDigits={0}
           placeholder="0"
