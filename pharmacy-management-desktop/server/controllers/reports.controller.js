@@ -15,6 +15,7 @@ const {
     dbStock,
     dbExpenses,
     dbRefund,
+    dbStockHistory,
 } = require("../db/config");
 const { logError } = require("../utils/logger");
 const {
@@ -661,6 +662,133 @@ const dailyInventoryLedger = async (req, res) => {
 };
 
 /**
+ * Stock flow for a window: opening -> + added / + returned / - sold / - other -> closing.
+ * Quantities are in packs, values at each batch's cost / retail price.
+ * Built from stock history: every entry's stock_snapshot vs previous_snapshot gives the pack
+ * movement; the current stock is the anchor, so closing = current - movements after the window
+ * and opening = current - movements from the window start onwards.
+ */
+const buildStockFlow = async (adminId, start, end) => {
+    const num = (v) => Number(v) || 0;
+    const round2 = (v) => Math.round(v * 100) / 100;
+    const startMs = start.getTime();
+    const endMs = end.getTime();
+
+    const [stockRes, histRes] = await Promise.all([
+        dbStock.query("stock/byAdminOrStaff", { key: adminId, include_docs: true }),
+        dbStockHistory.query("stockHistory/byAdminOrStaff", { key: adminId, include_docs: true }),
+    ]);
+
+    // current state + prices per batch
+    const batches = new Map();
+    const ensure = (id) => {
+        if (!batches.has(id)) {
+            batches.set(id, { product: "Unknown", batch: "N/A", cost: 0, retail: 0, current: 0 });
+        }
+        return batches.get(id);
+    };
+    for (const row of stockRes.rows || []) {
+        const d = row.doc;
+        if (!d) continue;
+        const b = ensure(d._id);
+        b.product = d.product?.name || b.product;
+        b.batch = d.batchNumber || b.batch;
+        b.cost = num(d.purchasePrice);
+        b.retail = num(d.retailPrice);
+        b.current = num(d.totalStock);
+    }
+
+    const entries = (histRes.rows || [])
+        .map((r) => r.doc)
+        .filter((h) => h && h.stock_id)
+        .map((h) => ({ ...h, ts: new Date(h.createdAt || h.timestamp).getTime() }))
+        .filter((h) => Number.isFinite(h.ts));
+
+    // movements per batch: array of { ts, bucket, qty }
+    const moves = new Map();
+    for (const h of entries) {
+        const after = h.stock_snapshot;
+        const before = h.previous_snapshot;
+        let delta = 0;
+        if (after && before && after.totalStock !== undefined && before.totalStock !== undefined) {
+            delta = num(after.totalStock) - num(before.totalStock);
+        } else if (h.action === "CREATE" && after) {
+            delta = num(after.totalStock);
+        } else if (h.action === "DELETE" && after) {
+            delta = -num(after.totalStock);
+        }
+        if (!delta) continue;
+
+        const b = ensure(h.stock_id);
+        // batches that no longer exist: take names / prices from their history snapshot
+        if (after) {
+            if (b.product === "Unknown") b.product = after.product?.name || h.changes?.product?.name || b.product;
+            if (b.batch === "N/A") b.batch = after.batchNumber || b.batch;
+            if (!b.cost && after.purchasePrice) b.cost = num(after.purchasePrice);
+            if (!b.retail && after.retailPrice) b.retail = num(after.retailPrice);
+        }
+
+        let bucket;
+        if (h.action === "SALE") bucket = "sold";
+        else if (h.action === "REFUND_IN") bucket = "returns";
+        else if (delta > 0) bucket = "added"; // purchase, bulk add, adjustment +
+        else bucket = "otherOut"; // adjustment -, deleted stock, purchase return
+        if (!moves.has(h.stock_id)) moves.set(h.stock_id, []);
+        moves.get(h.stock_id).push({ ts: h.ts, bucket, qty: delta });
+    }
+
+    const zero = () => ({ packs: 0, cost: 0, retail: 0 });
+    const tot = { opening: zero(), added: zero(), returns: zero(), sold: zero(), otherOut: zero(), closing: zero() };
+    const add = (t, qty, b) => {
+        t.packs += qty;
+        t.cost += qty * b.cost;
+        t.retail += qty * b.retail;
+    };
+    const rows = [];
+
+    for (const [id, b] of batches) {
+        const list = moves.get(id) || [];
+        const fromStart = list.filter((m) => m.ts >= startMs).reduce((a, m) => a + m.qty, 0);
+        const afterEnd = list.filter((m) => m.ts > endMs).reduce((a, m) => a + m.qty, 0);
+        const opening = b.current - fromStart;
+        const closing = b.current - afterEnd;
+        const inWin = { added: 0, returns: 0, sold: 0, otherOut: 0 };
+        for (const m of list) {
+            if (m.ts >= startMs && m.ts <= endMs) inWin[m.bucket] += Math.abs(m.qty);
+        }
+
+        add(tot.opening, opening, b);
+        add(tot.closing, closing, b);
+        for (const k of Object.keys(inWin)) add(tot[k], inWin[k], b);
+
+        if (inWin.added || inWin.returns || inWin.sold || inWin.otherOut) {
+            rows.push({
+                product: b.product,
+                batchNumber: b.batch,
+                opening: round2(opening),
+                added: round2(inWin.added),
+                returns: round2(inWin.returns),
+                sold: round2(inWin.sold),
+                otherOut: round2(inWin.otherOut),
+                closing: round2(closing),
+                closingCost: round2(closing * b.cost),
+            });
+        }
+    }
+
+    const fmt = (t) => ({ packs: round2(t.packs), cost: round2(t.cost), retail: round2(t.retail) });
+    return {
+        opening: fmt(tot.opening),
+        added: fmt(tot.added),
+        returns: fmt(tot.returns),
+        sold: fmt(tot.sold),
+        otherOut: fmt(tot.otherOut),
+        closing: fmt(tot.closing),
+        rows: rows.sort((a, b) => (b.sold + b.added) - (a.sold + a.added)),
+    };
+};
+
+/**
  * Sales / profit / inventory sold / inventory added for a date window.
  * Shared by the daily, weekly, quarterly, yearly and overall summaries.
  */
@@ -772,8 +900,11 @@ const buildPeriodSummary = async (adminId, start, end, meta = {}) => {
         .map((r) => ({ ...r, quantity: round(r.quantity), revenue: round(r.revenue), cost: round(r.cost) }))
         .sort((a, b) => b.revenue - a.revenue);
 
+    const stockFlow = await buildStockFlow(adminId, start, end);
+
     return {
         ...meta,
+        stockFlow,
         sales: {
             transactions: transactionCount,
             totalSales: round(totalSales),

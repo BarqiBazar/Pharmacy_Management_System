@@ -77,6 +77,30 @@ const EmptyState = ({ icon, text }) => (
   </div>
 );
 
+const FlowBox = ({ label, packs, cost, tone, sign }) => {
+  const t = {
+    gray: "border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900/40",
+    green: "border-green-300 dark:border-green-700 bg-green-50 dark:bg-green-900/30",
+    red: "border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-900/30",
+    blue: "border-blue-400 dark:border-blue-600 bg-blue-50 dark:bg-blue-900/30",
+    amber: "border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/30",
+  }[tone];
+  return (
+    <div className={`rounded-lg border ${t} px-3 py-2 min-w-[8.5rem] flex-1`}>
+      <p className="text-xs text-gray-500 dark:text-gray-400">{label}</p>
+      <p className="text-lg font-bold text-gray-800 dark:text-gray-100">
+        {sign}
+        {packs} <span className="text-xs font-normal">pack(s)</span>
+      </p>
+      <p className="text-xs text-gray-500 dark:text-gray-400">{currency(cost)} at cost</p>
+    </div>
+  );
+};
+
+const Op = ({ children }) => (
+  <span className="self-center text-2xl font-bold text-gray-400 dark:text-gray-500 px-1">{children}</span>
+);
+
 const ShareBar = ({ pct, color }) => (
   <div className="flex items-center gap-2" style={{ minWidth: "7rem" }}>
     <div className="flex-1 h-2 rounded bg-gray-200 dark:bg-gray-700 overflow-hidden">
@@ -210,6 +234,56 @@ export default function DailySummary({ period = "daily" }) {
           ],
           foot: ["Net profit", pkr(data.profit?.netProfit)],
         },
+        ...(data.stockFlow
+          ? [
+              {
+                title: "Stock Flow (opening stock to closing stock)",
+                columns: [
+                  { header: "Step" },
+                  { header: "Packs", align: "right" },
+                  { header: "Value at cost", align: "right" },
+                  { header: "Retail value", align: "right" },
+                ],
+                rows: [
+                  ["Opening stock (start of period)", num(data.stockFlow.opening.packs), pkr(data.stockFlow.opening.cost), pkr(data.stockFlow.opening.retail)],
+                  ["+ Stock added (purchase / restock)", num(data.stockFlow.added.packs), pkr(data.stockFlow.added.cost), pkr(data.stockFlow.added.retail)],
+                  ["+ Sales returned by customers", num(data.stockFlow.returns.packs), pkr(data.stockFlow.returns.cost), pkr(data.stockFlow.returns.retail)],
+                  ["- Sold", num(data.stockFlow.sold.packs), pkr(data.stockFlow.sold.cost), pkr(data.stockFlow.sold.retail)],
+                  ["- Adjustments / removed", num(data.stockFlow.otherOut.packs), pkr(data.stockFlow.otherOut.cost), pkr(data.stockFlow.otherOut.retail)],
+                ],
+                foot: ["= Closing stock (end of period)", num(data.stockFlow.closing.packs), pkr(data.stockFlow.closing.cost), pkr(data.stockFlow.closing.retail)],
+              },
+              ...((data.stockFlow.rows || []).length
+                ? [
+                    {
+                      title: "Stock Movement by Product / Batch",
+                      columns: [
+                        { header: "Product" },
+                        { header: "Batch" },
+                        { header: "Opening", align: "right" },
+                        { header: "+ Added", align: "right" },
+                        { header: "+ Returned", align: "right" },
+                        { header: "- Sold", align: "right" },
+                        { header: "- Other", align: "right" },
+                        { header: "Closing", align: "right" },
+                        { header: "Closing value (cost)", align: "right" },
+                      ],
+                      rows: data.stockFlow.rows.map((r) => [
+                        r.product,
+                        r.batchNumber,
+                        num(r.opening),
+                        num(r.added),
+                        num(r.returns),
+                        num(r.sold),
+                        num(r.otherOut),
+                        num(r.closing),
+                        pkr(r.closingCost),
+                      ]),
+                    },
+                  ]
+                : []),
+            ]
+          : []),
         ...(period === "daily" && valuation
           ? [
               {
@@ -360,6 +434,60 @@ export default function DailySummary({ period = "daily" }) {
           onClick={() => setView("added")}
         />
       </div>
+
+      {/* Stock flow: how the stock moved during the period */}
+      {data?.stockFlow && (
+        <div className="bg-white dark:bg-gray-800 shadow rounded-lg border border-gray-300 dark:border-gray-600 p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
+            <h5 className="text-lg font-semibold">Stock Flow</h5>
+            <span className="text-xs text-gray-500 dark:text-gray-400">Packs and value at cost price</span>
+          </div>
+          <p className="text-sm text-gray-600 dark:text-gray-300 mb-3">
+            Started with <strong>{data.stockFlow.opening.packs}</strong> pack(s)
+            {data.stockFlow.sold.packs > 0 && <>, sold <strong>{data.stockFlow.sold.packs}</strong></>}
+            {data.stockFlow.added.packs > 0 && <>, added <strong>{data.stockFlow.added.packs}</strong></>}
+            {data.stockFlow.returns.packs > 0 && <>, got back <strong>{data.stockFlow.returns.packs}</strong> returned</>}
+            {data.stockFlow.otherOut.packs > 0 && <>, removed/adjusted <strong>{data.stockFlow.otherOut.packs}</strong></>}
+            {" "}→ now <strong>{data.stockFlow.closing.packs}</strong> pack(s) worth <strong>{currency(data.stockFlow.closing.cost)}</strong>.
+          </p>
+          <div className="flex flex-wrap gap-2 mb-4">
+            <FlowBox label="Opening stock" tone="gray" packs={data.stockFlow.opening.packs} cost={data.stockFlow.opening.cost} />
+            <Op>−</Op>
+            <FlowBox label="Sold" tone="red" sign="" packs={data.stockFlow.sold.packs} cost={data.stockFlow.sold.cost} />
+            <Op>+</Op>
+            <FlowBox label="Added (restock / purchase)" tone="green" packs={data.stockFlow.added.packs} cost={data.stockFlow.added.cost} />
+            {data.stockFlow.returns.packs > 0 && (
+              <>
+                <Op>+</Op>
+                <FlowBox label="Returned by customers" tone="green" packs={data.stockFlow.returns.packs} cost={data.stockFlow.returns.cost} />
+              </>
+            )}
+            {data.stockFlow.otherOut.packs > 0 && (
+              <>
+                <Op>−</Op>
+                <FlowBox label="Adjusted / removed" tone="amber" packs={data.stockFlow.otherOut.packs} cost={data.stockFlow.otherOut.cost} />
+              </>
+            )}
+            <Op>=</Op>
+            <FlowBox label="Closing stock" tone="blue" packs={data.stockFlow.closing.packs} cost={data.stockFlow.closing.cost} />
+          </div>
+          {(data.stockFlow.rows || []).length === 0 ? (
+            <EmptyState icon="pi-arrows-v" text="No stock moved in this period" />
+          ) : (
+            <DataTable value={data.stockFlow.rows} size="small" stripedRows paginator rows={8} rowsPerPageOptions={[8, 25, 50]}>
+              <Column field="product" header="Product" sortable bodyClassName="font-medium" />
+              <Column field="batchNumber" header="Batch" />
+              <Column field="opening" header="Opening" />
+              <Column field="added" header="+ Added" body={(r) => <span className="text-green-600">{r.added || "–"}</span>} />
+              <Column field="returns" header="+ Returned" body={(r) => <span className="text-green-600">{r.returns || "–"}</span>} />
+              <Column field="sold" header="− Sold" body={(r) => <span className="text-red-600">{r.sold || "–"}</span>} />
+              <Column field="otherOut" header="− Other" body={(r) => <span className="text-amber-600">{r.otherOut || "–"}</span>} />
+              <Column field="closing" header="Closing" bodyClassName="font-semibold" />
+              <Column field="closingCost" header="Closing value" body={(r) => currency(r.closingCost)} />
+            </DataTable>
+          )}
+        </div>
+      )}
 
       {/* Stock valuation (daily tab only) - current stock, not tied to the selected day */}
       {period === "daily" && (
