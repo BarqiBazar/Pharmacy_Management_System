@@ -1,5 +1,6 @@
 import React, { createContext, useState, useRef, useEffect } from 'react';
 import { Toast } from 'primereact/toast';
+import { Button } from 'primereact/button';
 import { clearAuthCache } from '../utils/auth/authStore';
 
 export const GlobalToastContext = createContext(null);
@@ -14,9 +15,13 @@ const GlobalToastProvider = ({ children }) => {
     }
   }, [toastOptions]);
 
-  // Session ended (401 from the server): explain it clearly, clear the stale login and go to the login page.
+  // Session ended (401 from the server): sign out the stale login and show a short red message
+  // with a Reload button that opens the login screen (form already filled in).
+  const sessionToastOpen = useRef(false);
   useEffect(() => {
     const onExpired = async () => {
+      if (sessionToastOpen.current) return;
+      sessionToastOpen.current = true;
       let role;
       try {
         role = (await window.electronAPI?.getUserData?.())?.role;
@@ -25,13 +30,32 @@ const GlobalToastProvider = ({ children }) => {
         clearAuthCache();
         await window.electronAPI?.deleteUserData?.();
       } catch { /* ignore */ }
+      const loginHash = role && role !== 'admin' ? '#/staff/login' : '#/admin/login';
       toastRef.current?.show({
         severity: 'error',
-        summary: 'Session ended',
-        detail: 'Please log in again.',
-        life: 8000,
+        sticky: true,
+        closable: false,
+        content: () => (
+          <div className="flex items-center justify-between gap-4 w-full">
+            <div>
+              <div className="font-bold">Session ended</div>
+              <div className="text-sm">Please log in again.</div>
+            </div>
+            <Button
+              label="Reload"
+              icon="pi pi-refresh"
+              size="small"
+              severity="danger"
+              onClick={() => {
+                sessionToastOpen.current = false;
+                toastRef.current?.clear();
+                window.location.hash = loginHash;
+                window.location.reload();
+              }}
+            />
+          </div>
+        ),
       });
-      window.location.hash = role && role !== 'admin' ? '#/staff/login' : '#/admin/login';
     };
     window.addEventListener('session-expired', onExpired);
     return () => window.removeEventListener('session-expired', onExpired);
