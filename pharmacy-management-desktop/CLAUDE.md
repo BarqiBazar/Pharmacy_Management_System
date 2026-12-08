@@ -37,7 +37,7 @@ Pharmacy POS/
 ```
 # in pharmacy-management-desktop/
 npm install && (cd server && npm install) && (cd interface && npm install)
-cp server/.env.example server/.env     # set JWT_SECRET, PORT=8200, COUCH_DB_URI
+cp server/.env.example server/.env     # set JWT_SECRET, PORT=8200 (Cloud Sync is set in the app)
 npm run build-interface && npm run start
 npm test                               # server test suite
 ```

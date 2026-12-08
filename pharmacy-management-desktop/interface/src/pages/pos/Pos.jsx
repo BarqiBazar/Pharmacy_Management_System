@@ -741,6 +741,14 @@ function Pos() {
     }));
   };
 
+  // Paid amount can never be more than the bill.
+  useEffect(() => {
+    const { paidAmount, grandTotal } = transactionDetails;
+    if (paidAmount > grandTotal) {
+      setTransactionDetails((prev) => ({ ...prev, paidAmount: grandTotal, change: 0 }));
+    }
+  }, [transactionDetails]);
+
   const handleProcessPayment = () => {
     if (
       transactionDetails?.items?.length ||

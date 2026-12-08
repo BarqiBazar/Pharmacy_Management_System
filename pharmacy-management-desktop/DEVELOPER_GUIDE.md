@@ -131,7 +131,7 @@ This folder contains the **Node.js/Express** backend, using microservices and Po
 
 ### Important Files:
 
-- **`couch.js`** – Contains names of databases to create in CouchDB.
+- **`utils/cloudSync.js`** – Optional CouchDB sync, configured on the Settings page.
 - **`index.js`** – Entry point of the backend server.
 
 ## Database Configuration

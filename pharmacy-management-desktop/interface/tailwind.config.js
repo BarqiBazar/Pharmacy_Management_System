@@ -8,7 +8,7 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        overpass: ['Overpass', 'sans-serif'],
+        sans: ['"Nunito Sans"', 'sans-serif'],
       },
     },
   },

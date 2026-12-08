@@ -237,15 +237,17 @@ export const RefundDialog = ({ visible, transaction, onHide, onSuccess }) => {
                 notes: notes.trim(),
             };
 
-            await createRefund(transaction._id, refundData);
+            const result = await createRefund(transaction._id, refundData);
+            const { dueReduced = 0, cashBack = 0 } = result?.refund || result?.data?.refund || {};
 
             showGlobalToast({
                 severity: "success",
                 summary: "Refund Processed",
-                detail: `Refund of ${new Intl.NumberFormat("en-PK", {
-                    style: "currency",
-                    currency: "PKR",
-                }).format(calculateRefundTotal())} processed successfully.`,
+                detail: `Refund of ${formatCurrency(calculateRefundTotal())} processed successfully.${
+                    dueReduced > 0
+                        ? ` ${formatCurrency(dueReduced)} taken off the customer's balance. Cash to return: ${formatCurrency(cashBack)}.`
+                        : ""
+                }`,
             });
 
             onSuccess?.();
@@ -338,7 +340,7 @@ export const RefundDialog = ({ visible, transaction, onHide, onSuccess }) => {
                         {/* Items Table */}
                         <div className="border rounded-lg overflow-hidden">
                             <div className="bg-gray-50 px-4 py-2 border-b">
-                                <h3 className="font-medium text-gray-800">Select Items to Refund</h3>
+                                <div className="text-base font-medium text-gray-800">Select Items to Refund</div>
                                 <p className="text-xs text-gray-600 mt-1">
                                     <i className="pi pi-info-circle mr-1"></i>
                                     For packs purchased as full packs, you can refund either full packs or individual pieces
@@ -564,6 +566,7 @@ export const RefundDialog = ({ visible, transaction, onHide, onSuccess }) => {
                                                             }
                                                             size="small"
                                                             className="p-inputtext-sm w-24"
+                                                            inputClassName="w-full text-center"
                                                         />
                                                     </td>
                                                     <td className="p-3 text-center">

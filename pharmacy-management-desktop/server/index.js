@@ -41,6 +41,8 @@ const requireFromBase = (modulePath) => {
 const express = require('express');
 const http = require('http');
 const { authenticateToken } = requireFromBase('./middlewares/auth');
+const { requirePermission } = requireFromBase('./middlewares/guard');
+const { writeQueue } = requireFromBase('./middlewares/writeQueue');
 const { setupDesignDocs } = requireFromBase('./utils/setupDesignDocs');
 const app = express();
 
@@ -72,6 +74,8 @@ const killProcessOnPort = (port) => {
 app.use(express.json({ limit: '5mb' }));
 app.use(express.urlencoded({ limit: '5mb', extended: true }));
 app.use(authenticateToken);
+app.use(requirePermission);
+app.use(writeQueue);
 
 app.get('/', (req, res) => {
   console.log(req.user.permissions);
@@ -109,6 +113,7 @@ const routes = [
   './routes/disease.routes',
   './routes/doctor.routes',
   './routes/backup.routes',
+  './routes/cloudSync.routes',
 ];
 
 routes.forEach(route => app.use('/', requireFromBase(route)));

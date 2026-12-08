@@ -38,9 +38,9 @@ const StockItem = ({ stock, index, addToCart }) => {
         {Number(stock?.totalStock) <= 0 && (
           <div className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">Out of stock - cannot be sold</div>
         )}
-        <div className="flex mt-3 items-center justify-between">
+        <div className="flex flex-wrap gap-1 mt-3 items-center justify-between">
           <Tag
-            className="text-xs font-normal"
+            className="text-xs font-normal whitespace-nowrap"
             value={
               Number(stock?.totalStock) <= 0
                 ? `OUT OF STOCK | ${Number(stock?.totalStock || 0).toFixed(1)}`
@@ -58,7 +58,7 @@ const StockItem = ({ stock, index, addToCart }) => {
           />
           {stock?.product?.packing > 0 && (
             <Tag
-              className="text-xs font-normal"
+              className="text-xs font-normal whitespace-nowrap"
               value={`PACKING | ${stock?.totalPacking?.toFixed(1)}`}
               severity={
                 parseInt(stock?.totalStock) <= parseInt(stock?.stockWarning)

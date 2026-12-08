@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
+import { Chart } from "chart.js";
 import "@/assets/css/index.css";
 import "@/assets/css/layout/layout.scss";
 
@@ -56,6 +57,9 @@ import CreateCategory from "./pages/categories/create.jsx";
 import CategoriesIndex from "./pages/categories/index.jsx";
 import GlobalToastProvider from "./providers/GlobalToastProvider.jsx";
 import CreatePatientPage from "./pages/patients/create.jsx";
+
+// Charts draw on canvas, so CSS fonts do not reach them.
+Chart.defaults.font.family = "Nunito Sans, sans-serif";
 
 const router = createHashRouter([
   {

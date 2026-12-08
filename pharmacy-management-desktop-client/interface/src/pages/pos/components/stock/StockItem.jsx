@@ -38,9 +38,9 @@ const StockItem = ({ stock, index, addToCart }) => {
         {Number(stock?.totalStock) <= 0 && (
           <div className="mt-2 text-xs font-semibold text-red-600 dark:text-red-400">Out of stock - cannot be sold</div>
         )}
-        <div className="flex mt-3 items-center justify-between">
+        <div className="flex flex-wrap gap-1 mt-3 items-center justify-between">
           <Tag
-            className="text-xs font-normal"
+            className="text-xs font-normal whitespace-nowrap"
             value={
               Number(stock?.totalStock) <= 0
                 ? `OUT OF STOCK | ${Number(stock?.totalStock || 0).toFixed(1)}`
@@ -58,7 +58,7 @@ const StockItem = ({ stock, index, addToCart }) => {
           />
           {stock?.product?.packing > 0 && (
             <Tag
-              className="text-xs font-normal"
+              className="text-xs font-normal whitespace-nowrap"
               value={`PACKING | ${stock?.totalPacking?.toFixed(1)}`}
               severity={
                 parseInt(stock?.totalStock) <= parseInt(stock?.stockWarning)
@@ -68,6 +68,34 @@ const StockItem = ({ stock, index, addToCart }) => {
             />
           )}
         </div>
+
+        {/* Phase 3: batch + expiry so the counter can't miss it (and can pick FEFO) */}
+        {stock?.expiryDate &&
+          (() => {
+            const expStr = String(stock.expiryDate).split("T")[0];
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const days = Math.round(
+              (new Date(expStr) - today) / (1000 * 60 * 60 * 24)
+            );
+            const severity =
+              days < 0
+                ? "danger"
+                : days <= 30
+                ? "warning"
+                : days <= 90
+                ? "info"
+                : "success";
+            const label = days < 0 ? "EXPIRED" : `EXP ${expStr}`;
+            return (
+              <div className="flex mt-2 items-center justify-between text-xs">
+                <span>
+                  <strong>Batch</strong> {stock?.batchNumber || "—"}
+                </span>
+                <Tag className="text-xs font-normal" value={label} severity={severity} />
+              </div>
+            );
+          })()}
       </div>
     </div>
   );

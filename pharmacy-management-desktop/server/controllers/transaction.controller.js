@@ -3,7 +3,8 @@ const { startOfDay, endOfDay, parseISO, format, addDays, compareAsc } = require(
 
 const { generateTransactionRef } = require("../utils/helpers");
 const { logError } = require("../utils/logger");
-const { dbPatients, dbProducts, dbTransactions, dbStock, dbExpenses, dbRefund } = require("../db/config");
+const { dbPatients, dbProducts, dbTransactions, dbStock, dbExpenses, dbRefund, dbSettings } = require("../db/config");
+const { findExpired, checkTotals } = require("../utils/saleRules");
 const { createStockHistoryEntry } = require("./stockHistory.controller");
 
 const createTransaction = async (req, res) => {
@@ -123,6 +124,32 @@ const createTransaction = async (req, res) => {
       } else {
         return res.status(400).json({ message: `Invalid unitType "${it.unitType}" for stock_id=${it.stock_id}` });
       }
+    }
+
+    // ---- Rules the POS screen applies, enforced here too
+    const settingsResp = await dbSettings.query("settings/byUserId", { key: adminId, include_docs: true });
+    if (settingsResp.rows[0]?.doc?.expiryPolicy === "block") {
+      const expired = findExpired(stockDocs);
+      if (expired) {
+        return res.status(400).json({
+          message: `"${prodMap[expired.product_id]?.name || "Unknown"}" (batch ${expired.batchNumber}) has expired. Sale blocked by settings.`,
+        });
+      }
+    }
+    const saleError = checkTotals(
+      items.map((it) => {
+        const stock = stockMap[sbKey(it.stock_id, it.batchNumber)];
+        return {
+          stock,
+          packing: Number(prodMap[stock.product_id]?.packing || 1),
+          unitType: it.unitType,
+          quantity: Number(it.quantity),
+        };
+      }),
+      req.body
+    );
+    if (saleError) {
+      return res.status(400).json({ message: saleError });
     }
 
     // ---- Prepare transaction shell (new or from pending)

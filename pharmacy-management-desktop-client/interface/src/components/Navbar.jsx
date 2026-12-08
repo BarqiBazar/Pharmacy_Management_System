@@ -333,7 +333,7 @@ export default function Navbar() {
         fontWeight: "bold",
       }}
     >
-      Clinic
+      Pharmacy
     </h3>
   );
 

@@ -1,9 +1,16 @@
 import React, { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
+import { useSettings } from "@/hooks/useSettings";
 import { useElectronAuth } from "@/hooks/useElectronAuth";
 
 function AuthLayout({ children, path }) {
   const navigate = useNavigate();
+  const { settings, refreshSettings } = useSettings();
+
+  // The first load at app start fails before sign-in, so try again afterwards.
+  useEffect(() => {
+    if (!settings && !path?.endsWith("/login")) refreshSettings();
+  }, [path, settings, refreshSettings]);
   const { authData, isLoading } = useElectronAuth();
 
   useEffect(() => {

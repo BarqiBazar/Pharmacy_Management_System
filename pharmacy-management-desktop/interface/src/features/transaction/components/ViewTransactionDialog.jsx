@@ -149,7 +149,7 @@ export const ViewTransactionsDialog = ({ visible, transaction, onHide }) => {
                           </td>
                           <td className="text-xs text-end m-0 border border-gray-300">
                             {item.unitType === "subUnit"
-                              ? item.subUnitCount
+                              ? item.subUnitCount ?? item.quantity
                               : item.quantity}
                           </td>
                           <td className="text-xs text-end m-0 border border-gray-300">

@@ -23,6 +23,17 @@ const registerAdmin = async (req, res) => {
   }
 
   try {
+    // Registration is public, so once an admin exists only the server PC may add another.
+    const fromThisPc = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress);
+    if (!fromThisPc) {
+      const admins = await dbAdmin.allDocs();
+      if (admins.rows.some((row) => !row.id.startsWith("_design/"))) {
+        return res.status(403).json({
+          message: "An admin already exists. Register new admins on the main computer.",
+        });
+      }
+    }
+
     const existingAdmin = await dbAdmin.query("admin/byEmail", {
       key: email.toLowerCase(), 
       include_docs: true
@@ -113,9 +124,11 @@ const loginAdmin = async (req, res) => {
       }
     );
 
+    // Keep recent sessions, so signing in on one computer does not sign out another.
     const updatedAdmin = {
       ...admin,
       token,
+      tokens: [...(admin.tokens || (admin.token ? [admin.token] : [])), token].slice(-10),
       updatedAt: new Date().toISOString()
     };
     
@@ -182,12 +195,12 @@ const validateAdminToken = async (req, res) => {
 
     const adminDoc = admin.rows[0].doc;
     
-    if (adminDoc.token !== token) {
+    if (adminDoc.token !== token && !adminDoc.tokens?.includes(token)) {
       logError('ADMIN VALIDATION: Token mismatch', decodedToken.email);
       return res.status(401).json({ message: 'Invalid token' });
     }
 
-    const { password, token: storedToken, ...safeAdminInfo } = adminDoc; 
+    const { password, token: storedToken, tokens, ...safeAdminInfo } = adminDoc; 
 
     logInfo('ADMIN VALIDATION: Successful validation for', safeAdminInfo.email);
     return res.status(200).json(safeAdminInfo);

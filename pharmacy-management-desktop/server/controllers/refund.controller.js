@@ -385,6 +385,16 @@ const createRefund = async (req, res) => {
         tx.totalProfit = asCurrency((tx.totalProfit || 0) - refundProfitTotal);
 
         if (refundTotalNet > 0) tx.status = "refund";
+
+        // A refund first cancels what the customer still owes; only the rest is cash back.
+        const due = Number(tx.amountDue || 0);
+        const dueReduced = asCurrency(Math.min(due, refundTotalNet));
+        if (dueReduced > 0) {
+            tx.amountDue = asCurrency(due - dueReduced);
+            tx.paymentStatus = tx.amountDue <= 0 ? "paid" : "partial";
+        }
+        refundObj.dueReduced = dueReduced; // same object as in tx.refunds
+        refundObj.cashBack = asCurrency(refundTotalNet - dueReduced);
         tx.updatedAt = new Date().toISOString();
 
         await dbTransactions.put(tx);
@@ -408,6 +418,8 @@ const createRefund = async (req, res) => {
             refundRevenueGrossTotal,
             refundCostTotal,
             refundProfitTotal,
+            dueReduced: refundObj.dueReduced,
+            cashBack: refundObj.cashBack,
         };
         await dbRefund.put(refundDoc);
 
@@ -595,6 +607,10 @@ const voidRefund = async (req, res) => {
         const amount = Number(refundDoc.refundTotal || 0);
         tx.refundedTotal = Math.max(0, Number(tx.refundedTotal || 0) - amount);
         tx.netGrandTotal = Math.max(0, Number(tx.grandTotal || 0) - Number(tx.refundedTotal || 0));
+        if (Number(refundDoc.dueReduced) > 0) {
+            tx.amountDue = asCurrency(Number(tx.amountDue || 0) + Number(refundDoc.dueReduced));
+            tx.paymentStatus = "partial";
+        }
         tx.updatedAt = new Date().toISOString();
         await dbTransactions.put(tx);
 
