@@ -99,17 +99,15 @@ const salesReport = async (req, res) => {
 
         // ---------- fetch tx + refunds ----------
         const fetchRange = async (rangeStart, rangeEnd) => {
-            const txResp = await dbTransactions.query("transactions/byDateRange", {
-                startkey: [adminId, format(rangeStart, "yyyy-MM-dd")],
-                endkey: [adminId, format(addDays(rangeEnd, 1), "yyyy-MM-dd")],
+            const txResp = await dbTransactions.query("transactions/byAdminOrStaff", {
+                key: adminId, // every sale of the pharmacy, staff sales included
                 include_docs: true,
-                inclusive_end: true,
             });
             let txs = txResp.rows.map((r) => r.doc);
 
             txs = txs.filter((t) => {
                 const status = safeLower(t?.status);
-                if (status !== "paid") return false;
+                if (status !== "paid" && status !== "refund") return false; // refunds are subtracted separately
                 if (!t?.createdAt) return false;
                 const tMs = new Date(t.createdAt).getTime();
                 if (tMs < startOfDay(rangeStart).getTime() || tMs > endOfDay(rangeEnd).getTime())
@@ -188,8 +186,8 @@ const salesReport = async (req, res) => {
             const items = Array.isArray(t.items) ? t.items : [];
 
             const orderGross = items.reduce((sum, it) => {
-                const pack = Math.max(1, nz(it.packing || 1));
-                const qty = toPacks(it.unitType, it.quantity, it.subUnitCount || it.pieces || 0, pack);
+                const pack = Math.max(1, nz(it.product_packing || it.packing || 1));
+                const qty = toPacks(it.unitType, it.quantity, it.subUnitCount || it.pieces || it.quantity, pack);
                 return sum + nz(it.retailPrice) * qty;
             }, 0);
             const orderDiscount = nz(t.discount);
@@ -214,8 +212,8 @@ const salesReport = async (req, res) => {
             byCustomer[custKey].txCount += 1;
 
             items.forEach((it) => {
-                const pack = Math.max(1, nz(it.packing || 1));
-                const qty = toPacks(it.unitType, it.quantity, it.subUnitCount || it.pieces || 0, pack);
+                const pack = Math.max(1, nz(it.product_packing || it.packing || 1));
+                const qty = toPacks(it.unitType, it.quantity, it.subUnitCount || it.pieces || it.quantity, pack);
                 if (qty <= 0) return;
 
                 const gross = nz(it.retailPrice) * qty;
@@ -256,9 +254,13 @@ const salesReport = async (req, res) => {
 
         // ---------- process refunds ----------
         refunds.forEach((r) => {
+            const sale = txs.find((t) => t._id === r.transactionId);
+            const customer = sale && byCustomer[sale.patient_id];
+            if (customer) customer.totalSpent -= nz(r.refundTotal);
+
             const items = Array.isArray(r.items) ? r.items : [];
             items.forEach((it) => {
-                const pack = Math.max(1, nz(it.packing || 1));
+                const pack = Math.max(1, nz(it.product_packing || it.packing || 1));
                 const qty = toPacks(it.unitType, it.refundQty, it.refundSubUnits, pack);
                 if (qty <= 0) return;
 
@@ -314,6 +316,10 @@ const salesReport = async (req, res) => {
                 refundRevenue: Number(refundRevenue.toFixed(2)),
                 refundQty,
                 refundCost: Number(refundCost.toFixed(2)),
+                totalDiscount: Number(totalDiscount.toFixed(2)),
+                cogs: Number(totalCost.toFixed(2)),
+                grossProfit: Number(grossProfit.toFixed(2)),
+                marginPct: netSales ? Number(((grossProfit / netSales) * 100).toFixed(1)) : 0,
             },
             breakdowns: {
                 byProduct: Object.values(byProduct),
@@ -412,17 +418,15 @@ const dailyInventoryLedger = async (req, res) => {
         const stockByAll = new Map(stocks.map((s) => [s._id, s]));
         const packingOf = (sid) => Math.max(1, nz(stockByAll.get(sid)?.product?.packing || 1));
 
-        const txResp = await dbTransactions.query("transactions/byDateRange", {
-            startkey: [adminId, toISODate(start)],
-            endkey: [adminId, toISODate(addDays(end, 1))],
+        const txResp = await dbTransactions.query("transactions/byAdminOrStaff", {
+            key: adminId, // every sale of the pharmacy, staff sales included
             include_docs: true,
-            inclusive_end: true,
         });
         let txs = (txResp.rows || []).map((r) => r.doc);
 
         txs = txs.filter((t) => {
             const status = safeLower(t?.status);
-            if (status !== "paid") return false;
+            if (status !== "paid" && status !== "refund") return false; // refunds are subtracted separately
             const tms = new Date(t.createdAt).getTime();
             if (tms < start.getTime() || tms > end.getTime()) return false;
             if (staff) {
@@ -461,7 +465,7 @@ const dailyInventoryLedger = async (req, res) => {
                 const qty = toPacks(
                     it.unitType,
                     it.quantity,
-                    it.subUnitCount || it.pieces || 0,
+                    it.subUnitCount || it.pieces || it.quantity,
                     pack
                 );
                 return sum + nz(it.retailPrice) * qty;
@@ -475,7 +479,7 @@ const dailyInventoryLedger = async (req, res) => {
                 const qty = toPacks(
                     it.unitType,
                     it.quantity,
-                    it.subUnitCount || it.pieces || 0,
+                    it.subUnitCount || it.pieces || it.quantity,
                     pack
                 );
                 if (qty <= 0) continue;
@@ -517,8 +521,12 @@ const dailyInventoryLedger = async (req, res) => {
                 );
                 if (qty <= 0) continue;
                 dailyReturns[day] = dailyReturns[day] || {};
-                dailyReturns[day][it.stock_id] =
-                    nz(dailyReturns[day][it.stock_id]) + qty;
+                const ret = dailyReturns[day][it.stock_id] || { qty: 0, gross: 0, cost: 0 };
+                dailyReturns[day][it.stock_id] = {
+                    qty: ret.qty + qty,
+                    gross: ret.gross + nz(it.retailPrice) * qty,
+                    cost: ret.cost + nz(it.purchasePrice) * qty,
+                };
             }
         }
 
@@ -559,10 +567,12 @@ const dailyInventoryLedger = async (req, res) => {
             for (const d of days) {
                 const sale = dailySales[d]?.[s._id];
                 productTotals.salesQty += nz(sale?.qty);
-                productTotals.returnsQty += nz(dailyReturns[d]?.[s._id]);
+                productTotals.returnsQty += nz(dailyReturns[d]?.[s._id]?.qty);
                 productTotals.grossSales += nz(sale?.gross);
-                productTotals.cogs += nz(sale?.cost);
-                productTotals.grossProfit += nz(sale?.gross) - nz(sale?.cost);
+                const ret = dailyReturns[d]?.[s._id];
+                productTotals.cogs += nz(sale?.cost) - nz(ret?.cost);
+                productTotals.grossProfit +=
+                    nz(sale?.gross) - nz(ret?.gross) - (nz(sale?.cost) - nz(ret?.cost));
             }
             grandAll.salesQty += productTotals.salesQty;
             grandAll.returnsQty += productTotals.returnsQty;
@@ -585,21 +595,24 @@ const dailyInventoryLedger = async (req, res) => {
             for (const d of days) {
                 const sale = dailySales[d]?.[s._id];
                 const salesQty = nz(sale?.qty);
-                const returnsQty = nz(dailyReturns[d]?.[s._id]);
+                const ret = dailyReturns[d]?.[s._id];
+                const returnsQty = nz(ret?.qty);
+                const cogs = nz(sale?.cost) - nz(ret?.cost);
+                const profit = nz(sale?.gross) - nz(ret?.gross) - cogs;
 
                 productTotals.salesQty += salesQty;
                 productTotals.returnsQty += returnsQty;
                 productTotals.grossSales += nz(sale?.gross);
-                productTotals.cogs += nz(sale?.cost);
-                productTotals.grossProfit += nz(sale?.gross) - nz(sale?.cost);
+                productTotals.cogs += cogs;
+                productTotals.grossProfit += profit;
 
                 dayCells.push({
                     date: d,
                     salesQty: Number(salesQty.toFixed(4)),
                     returnsQty: Number(returnsQty.toFixed(4)),
                     grossSales: Number(nz(sale?.gross).toFixed(2)),
-                    cogs: Number(nz(sale?.cost).toFixed(2)),
-                    grossProfit: Number((nz(sale?.gross) - nz(sale?.cost)).toFixed(2)),
+                    cogs: Number(cogs.toFixed(2)),
+                    grossProfit: Number(profit.toFixed(2)),
                 });
             }
 

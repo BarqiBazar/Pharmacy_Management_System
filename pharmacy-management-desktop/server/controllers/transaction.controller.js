@@ -986,10 +986,18 @@ const getTransactionsReport = async (req, res) => {
     let totalRefundsAmount = 0;
     let totalRefundsCost = 0;
     let totalRefundsProfitAdjustment = 0;
+    let totalCost = 0; // purchase cost of everything sold
 
     const dailySales = {};
 
     for (const t of transactions) {
+      for (const it of t.items || []) {
+        const packs = it.unitType === "subUnit"
+          ? (Number(it.quantity) || 0) / (Number(it.product_packing) || 1)
+          : Number(it.quantity) || 0;
+        totalCost += (Number(it.purchasePrice) || 0) * packs;
+      }
+
       const tDate = format(new Date(t.createdAt), "yyyy-MM-dd");
       if (!dailySales[tDate]) {
         dailySales[tDate] = {
@@ -1144,7 +1152,7 @@ const getTransactionsReport = async (req, res) => {
           totalExpenses,
           netSales: Math.max(0, totalGrandTotal - totalRefundsAmount),
           netProfit: Math.round(
-            totalGrandTotal - totalRefundsProfitAdjustment - totalExpenses
+            totalGrandTotal - totalRefundsAmount - (totalCost - totalRefundsCost) - totalExpenses
           ),
         },
         dailySales,
@@ -1205,7 +1213,7 @@ const getTransactionsReport = async (req, res) => {
           totalExpenses,
           netSales: Math.max(0, totalGrandTotal - totalRefundsAmount),
           netProfit: Math.round(
-            totalGrandTotal - totalRefundsProfitAdjustment - totalExpenses
+            totalGrandTotal - totalRefundsAmount - (totalCost - totalRefundsCost) - totalExpenses
           ),
         },
         dailySales,
