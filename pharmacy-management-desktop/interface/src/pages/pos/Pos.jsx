@@ -23,7 +23,7 @@ import { useDebounce } from "@/hooks/useDebounce";
 import StockList from "./components/stock/StockList";
 import CartList from "./components/cart/CartList";
 import ReceiptDialog from "./components/ReceiptDialog";
-import ProcessPaymentDialog from "./components/ProcessPaymentDialog";
+import ProcessPaymentDialog, { MAX_OVER_PAYMENT } from "./components/ProcessPaymentDialog";
 import PendingTransactionsDialog from "./components/PendingTransactionsDialog";
 
 function Pos() {
@@ -741,11 +741,13 @@ function Pos() {
     }));
   };
 
-  // Paid amount can never be more than the bill.
+  // Customer may hand over up to Rs 5,000 more than the bill; the extra is change.
   useEffect(() => {
-    const { paidAmount, grandTotal } = transactionDetails;
-    if (paidAmount > grandTotal) {
-      setTransactionDetails((prev) => ({ ...prev, paidAmount: grandTotal, change: 0 }));
+    const { paidAmount, grandTotal, change } = transactionDetails;
+    const paid = Math.min(paidAmount || 0, (grandTotal || 0) + MAX_OVER_PAYMENT);
+    const due = Math.max(+(paid - (grandTotal || 0)).toFixed(2), 0);
+    if (paid !== (paidAmount || 0) || due !== (change || 0)) {
+      setTransactionDetails((prev) => ({ ...prev, paidAmount: paid, change: due }));
     }
   }, [transactionDetails]);
 

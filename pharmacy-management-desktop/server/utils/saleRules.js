@@ -2,6 +2,8 @@
 
 const num = (v) => Number(v) || 0;
 
+const MAX_OVER_PAYMENT = 5000;
+
 const today = () => {
   const d = new Date();
   const pad = (n) => String(n).padStart(2, "0");
@@ -39,6 +41,9 @@ const checkTotals = (lines, sale) => {
   }
   if (sale.patient_id === "walk-in" && paid < total - 0.01) {
     return "A walk-in sale must be paid in full. Select a customer to sell on credit.";
+  }
+  if (paid > total + MAX_OVER_PAYMENT) {
+    return `Paid amount cannot be more than Rs ${MAX_OVER_PAYMENT} above the bill.`;
   }
   return null;
 };

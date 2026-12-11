@@ -4,6 +4,9 @@ import { Dialog } from "primereact/dialog";
 import { InputNumber } from "primereact/inputnumber";
 import { Button } from "primereact/button";
 
+export const MAX_OVER_PAYMENT = 5000;
+const NOTES = [10, 20, 50, 100, 500, 1000, 5000];
+
 const ProcessPaymentDialog = ({
   preTransactionDialog,
   setPreTransactionDialog,
@@ -80,6 +83,38 @@ const ProcessPaymentDialog = ({
             min={0}
           />
         </div>
+      </div>
+      {/* Cash notes: each click adds that note to the paid amount */}
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        {NOTES.map((note) => {
+          const next = (transactionDetails?.paidAmount || 0) + note;
+          return (
+            <Button
+              key={note}
+              type="button"
+              label={`Rs ${note}`}
+              size="small"
+              outlined
+              disabled={next > (transactionDetails?.grandTotal || 0) + MAX_OVER_PAYMENT}
+              onClick={() => handlePaidAmountChange({ value: next })}
+            />
+          );
+        })}
+        <Button
+          type="button"
+          label="Exact"
+          size="small"
+          severity="secondary"
+          onClick={() => handlePaidAmountChange({ value: transactionDetails?.grandTotal || 0 })}
+        />
+        <Button
+          type="button"
+          label="Clear"
+          size="small"
+          severity="secondary"
+          text
+          onClick={() => handlePaidAmountChange({ value: 0 })}
+        />
       </div>
       <hr />
       {/* Procedures Table */}
@@ -166,6 +201,19 @@ const ProcessPaymentDialog = ({
                     style: "currency",
                     currency: "PKR",
                   }).format(amountDue)}
+                </td>
+              </tr>
+            )}
+            {transactionDetails?.change > 0 && (
+              <tr className="border-t">
+                <td className="p-2 font-semibold text-base border text-green-600">
+                  Change to Return
+                </td>
+                <td className="p-2 text-right font-semibold text-base border text-green-600">
+                  {new Intl.NumberFormat("en-PK", {
+                    style: "currency",
+                    currency: "PKR",
+                  }).format(transactionDetails.change)}
                 </td>
               </tr>
             )}

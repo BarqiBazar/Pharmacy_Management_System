@@ -201,8 +201,13 @@ const createTransaction = async (req, res) => {
 
     // Phase 5 (khata): server-authoritative credit fields. Walk-in can never owe.
     const isCredit = patient_id !== "walk-in";
-    const paidNum = Number(paidAmount) || 0;
+    // paidAmount is the money kept (ledger and reports); extra cash is change.
+    const cashReceived = Number(paidAmount) || 0;
     const totalNum = Number(grandTotal) || 0;
+    const paidNum = Math.min(cashReceived, totalNum);
+    transaction.cashReceived = cashReceived;
+    transaction.paidAmount = paidNum;
+    transaction.change = +(cashReceived - paidNum).toFixed(2);
     const amountDue = isCredit ? Math.max(0, +(totalNum - paidNum).toFixed(2)) : 0;
     transaction.customer = isCredit ? patient_id : null;
     transaction.amountDue = amountDue;
